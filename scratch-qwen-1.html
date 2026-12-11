@@ -3,306 +3,315 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Scratch Mod Player — 高速ランタイム / sb3 ローカル再生</title>
+<title>Scratch Mod Player — JIT / WASM 高速ランタイム</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='11' fill='%23FF8C1A'/%3E%3Cpath d='M25 8 14 25h7l-2 11 11-15h-7z' fill='%23fff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 :root{
   --motion:#4C97FF; --looks:#9966FF; --sound:#CF63CF; --events:#FFBF00;
   --control:#FFAB19; --sensing:#5CB1D6; --ops:#59C059; --vars:#FF8C1A; --danger:#FF6680;
+  --acid:#8CFF3D; --jit:#FF3D9E;
   --ok:#59C059; --warn:#FFBF00; --err:#FF6680; --info:#5CB1D6;
-  --bg0:#0E0B1A; --bg1:#151126; --surface:#1C1730; --surface2:#241D3D; --surface3:#2A2344;
-  --line:rgba(153,102,255,.22); --line2:rgba(153,102,255,.38);
-  --ink:#F4EFFF; --ink-dim:#B9AEDC; --ink-faint:#8B7FB0;
+  --bg0:#0C0A16; --surface:#191430; --surface2:#221B3C; --surface3:#2B2348;
+  --line:rgba(153,102,255,.22); --line2:rgba(153,102,255,.40);
+  --ink:#F4EFFF; --dim:#B9AEDC; --faint:#8B7FB0;
   --disp:"M PLUS Rounded 1c",system-ui,sans-serif;
   --body:"Zen Kaku Gothic New",system-ui,sans-serif;
   --mono:"JetBrains Mono",ui-monospace,monospace;
-  --head-h:68px;
+  --head-h:70px;
 }
 *{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth}
 body{font-family:var(--body);background:var(--bg0);color:var(--ink);min-height:100vh;
   padding-top:var(--head-h);overflow-x:hidden;-webkit-font-smoothing:antialiased}
-*{scrollbar-width:thin;scrollbar-color:#FF8C1A #151126}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-track{background:#151126;border-radius:99px}
-::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#FF8C1A,#9966FF);border-radius:99px;border:2px solid #151126}
-::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#FFAB19,#B08CFF)}
-::selection{background:rgba(255,140,26,.4)}
+*{scrollbar-width:thin;scrollbar-color:#FF8C1A #14102A}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:#14102A;border-radius:99px;border:1px solid rgba(153,102,255,.14)}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#FFAB19,#FF8C1A 45%,#9966FF);border-radius:99px;border:2px solid #14102A}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#FFD34D,#FF3D9E)}
+::-webkit-scrollbar-corner{background:#14102A}
+::selection{background:rgba(255,61,158,.35)}
 
-.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
-  radial-gradient(1200px 700px at 80% -10%,rgba(76,151,255,.13),transparent 60%),
-  radial-gradient(900px 600px at -10% 100%,rgba(153,102,255,.13),transparent 60%),
-  linear-gradient(180deg,#120E22 0%,#0E0B1A 45%,#0B0816 100%)}
-.aurora{position:absolute;border-radius:50%;filter:blur(80px);opacity:.32;will-change:transform}
-.au1{width:46vw;height:46vw;left:-12vw;top:-14vw;background:radial-gradient(circle at 35% 35%,rgba(255,140,26,.55),transparent 70%);animation:drift1 26s ease-in-out infinite alternate}
-.au2{width:40vw;height:40vw;right:-10vw;top:16vh;background:radial-gradient(circle at 60% 40%,rgba(76,151,255,.5),transparent 70%);animation:drift2 34s ease-in-out infinite alternate}
-.au3{width:44vw;height:44vw;left:22vw;bottom:-22vw;background:radial-gradient(circle at 50% 50%,rgba(207,99,207,.4),transparent 70%);animation:drift3 42s ease-in-out infinite alternate}
-@keyframes drift1{to{transform:translate(7vw,5vh) scale(1.15)}}
-@keyframes drift2{to{transform:translate(-6vw,-6vh) scale(1.1)}}
-@keyframes drift3{to{transform:translate(-5vw,-7vh) scale(1.2)}}
-/* 実行中は背景アニメを停止して GPU をステージに全振り */
-body.is-running .aurora,body.is-running .fblock svg{animation-play-state:paused}
-.grain{position:absolute;inset:0;opacity:.05;mix-blend-mode:overlay;pointer-events:none;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E")}
-.fblock{position:absolute;will-change:transform;pointer-events:none}
-.fblock svg{display:block;opacity:.1;animation:bob 9s ease-in-out infinite alternate}
-@keyframes bob{from{transform:translateY(-8px) rotate(-2deg)}to{transform:translateY(10px) rotate(3deg)}}
+/* 背景: すべて静的グラジェント。filter/backdrop-filter/blend を一切使わない（GPU をステージに譲る） */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;
+  background:
+   radial-gradient(900px 620px at 84% -8%,rgba(76,151,255,.20),transparent 62%),
+   radial-gradient(760px 560px at 6% 4%,rgba(255,140,26,.16),transparent 60%),
+   radial-gradient(1000px 700px at 50% 108%,rgba(153,102,255,.18),transparent 62%),
+   radial-gradient(600px 400px at 96% 78%,rgba(255,61,158,.10),transparent 64%),
+   linear-gradient(178deg,#130F26 0%,#0C0A16 46%,#090713 100%)}
+.bg::after{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:linear-gradient(rgba(153,102,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(153,102,255,.045) 1px,transparent 1px);
+  background-size:64px 64px;mask-image:radial-gradient(900px 700px at 50% 30%,#000,transparent 78%);
+  -webkit-mask-image:radial-gradient(900px 700px at 50% 30%,#000,transparent 78%)}
+.grain{position:absolute;inset:0;opacity:.035;pointer-events:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+.fblock{position:absolute;pointer-events:none;will-change:transform}
+.fblock svg{display:block;opacity:.09;animation:bob 11s ease-in-out infinite alternate}
+@keyframes bob{from{transform:translateY(-9px) rotate(-2deg)}to{transform:translateY(11px) rotate(3deg)}}
+body.decor-auto.is-running .fblock svg{animation-play-state:paused}
+body.decor-off .fblock,body.decor-off .grain{display:none}
 
-.topbar{position:fixed;top:0;left:0;right:0;height:var(--head-h);z-index:50;display:flex;align-items:center;gap:14px;
-  padding:0 clamp(12px,3vw,28px);background:rgba(18,14,34,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-bottom:1px solid var(--line)}
+.topbar{position:fixed;top:0;left:0;right:0;height:var(--head-h);z-index:50;display:flex;align-items:center;gap:12px;
+  padding:0 clamp(12px,2.6vw,26px);background:rgba(15,11,30,.96);border-bottom:1px solid var(--line);
+  box-shadow:0 10px 30px -22px #000}
 .brand{display:flex;align-items:center;gap:12px;min-width:0}
-.brand-logo{width:42px;height:42px;flex:none;filter:drop-shadow(0 4px 14px rgba(255,140,26,.45))}
-.brand-txt{line-height:1.05}
-.brand-name{font-family:var(--disp);font-weight:900;font-size:19px;letter-spacing:.02em;
-  background:linear-gradient(92deg,#FFAB19,#FF8C1A 45%,#FF6680);-webkit-background-clip:text;background-clip:text;color:transparent}
-.brand-sub{font-size:10.5px;color:var(--ink-faint);letter-spacing:.12em;font-weight:700}
-.status-pill{display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:var(--surface2);
-  border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--ink-dim);white-space:nowrap}
+.brand-logo{width:44px;height:44px;flex:none}
+.brand-name{font-family:var(--disp);font-weight:900;font-size:19px;line-height:1.05;letter-spacing:.01em;
+  background:linear-gradient(92deg,#FFD34D,#FF8C1A 42%,#FF3D9E);-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand-sub{font-size:10px;color:var(--faint);letter-spacing:.16em;font-weight:700;font-family:var(--mono);margin-top:2px}
+.badges{display:flex;gap:7px;align-items:center}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;font-family:var(--mono);
+  font-size:11px;font-weight:800;letter-spacing:.04em;border:1px solid var(--line);background:var(--surface2);color:var(--faint);white-space:nowrap}
+.badge .bd{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.badge.on{color:var(--acid);border-color:rgba(140,255,61,.42);background:rgba(140,255,61,.10);box-shadow:0 0 16px -6px var(--acid)}
+.badge.jit-on{color:var(--jit);border-color:rgba(255,61,158,.45);background:rgba(255,61,158,.10);box-shadow:0 0 16px -6px var(--jit)}
+.badge.warn{color:var(--warn);border-color:rgba(255,191,0,.42);background:rgba(255,191,0,.10)}
+.status-pill{display:flex;align-items:center;gap:8px;padding:7px 13px;border-radius:99px;background:var(--surface2);
+  border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--dim);white-space:nowrap}
 .status-dot{width:9px;height:9px;border-radius:50%;background:var(--warn);flex:none}
 .status-dot.ready{background:var(--ok);box-shadow:0 0 10px rgba(89,192,89,.8)}
-.status-dot.run{background:var(--motion);box-shadow:0 0 10px rgba(76,151,255,.9);animation:pulse 1.1s ease-in-out infinite}
+.status-dot.run{background:var(--acid);box-shadow:0 0 12px rgba(140,255,61,.9);animation:pulse 1.1s ease-in-out infinite}
 .status-dot.err{background:var(--err);box-shadow:0 0 10px rgba(255,102,128,.8)}
 .status-dot.load{background:var(--warn);animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-.topbar .spacer{flex:1}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:none;cursor:pointer;
-  font-family:var(--disp);font-weight:800;font-size:13.5px;border-radius:12px;padding:10px 16px;color:var(--ink);
-  background:var(--surface3);border:1px solid var(--line);
-  transition:transform .12s ease,box-shadow .2s ease,border-color .2s ease,background .2s ease;user-select:none}
-.btn:hover{border-color:var(--line2);box-shadow:0 4px 18px -6px rgba(153,102,255,.5)}
+.spacer{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-family:var(--disp);
+  font-weight:800;font-size:13.5px;border-radius:12px;padding:10px 16px;color:var(--ink);background:var(--surface3);
+  border:1px solid var(--line);transition:transform .12s,box-shadow .2s,border-color .2s,background .2s;user-select:none}
+.btn:hover{border-color:var(--line2);box-shadow:0 4px 18px -8px rgba(153,102,255,.7)}
 .btn:active{transform:scale(.94)}
-.btn:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
+.btn:disabled{opacity:.38;cursor:not-allowed;transform:none;box-shadow:none}
 .btn svg{width:17px;height:17px;flex:none}
-.btn-primary{background:linear-gradient(120deg,#FFAB19,#FF8C1A 55%,#FF6680);color:#241000;border:none;
-  box-shadow:0 6px 22px -6px rgba(255,140,26,.65)}
-.btn-primary:hover{box-shadow:0 8px 30px -6px rgba(255,140,26,.85)}
-.btn-flag{background:linear-gradient(120deg,#6FD86F,#59C059 55%,#2FB56B);color:#06230F;border:none;
-  box-shadow:0 6px 22px -6px rgba(89,192,89,.65);font-size:14.5px;padding:11px 20px}
-.btn-stop{background:linear-gradient(120deg,#FF8CA0,#FF6680 60%,#FF4757);color:#2B000A;border:none;
-  box-shadow:0 6px 22px -8px rgba(255,102,128,.6)}
+.btn-primary{background:linear-gradient(118deg,#FFD34D,#FF8C1A 52%,#FF3D9E);color:#2A0F00;border:none;box-shadow:0 6px 22px -8px rgba(255,140,26,.8)}
+.btn-flag{background:linear-gradient(118deg,#A8FF6B,#59C059 55%,#2FB56B);color:#06230F;border:none;box-shadow:0 6px 22px -8px rgba(89,192,89,.8);font-size:14.5px;padding:11px 20px}
+.btn-stop{background:linear-gradient(118deg,#FF9DAF,#FF6680 60%,#FF3D5F);color:#2B000A;border:none}
+.btn-jit{background:linear-gradient(118deg,#FF6FC0,#FF3D9E 55%,#B026FF);color:#fff;border:none;box-shadow:0 6px 24px -8px rgba(255,61,158,.85)}
 .icon-btn{width:42px;height:42px;padding:0;border-radius:12px}
 .icon-btn svg{width:19px;height:19px}
-.btn:focus-visible,.switch:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--vars);outline-offset:2px}
-.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:99px;font-size:12px;font-weight:700;
-  background:var(--surface2);border:1px solid var(--line);color:var(--ink-dim);font-family:var(--mono)}
+.btn:focus-visible,.switch:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--events);outline-offset:2px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:99px;font-size:11.5px;font-weight:700;
+  background:var(--surface2);border:1px solid var(--line);color:var(--dim);font-family:var(--mono)}
 
-main{max-width:1400px;margin:0 auto;padding:22px clamp(12px,3vw,28px) 40px;
-  display:grid;grid-template-columns:minmax(0,1fr) 344px;gap:22px;align-items:start}
-.stage-col{min-width:0;display:flex;flex-direction:column;gap:22px}
-.sidebar{position:sticky;top:calc(var(--head-h) + 18px);display:flex;flex-direction:column;gap:18px;
-  max-height:calc(100vh - var(--head-h) - 34px);overflow-y:auto;padding-right:4px;padding-bottom:8px}
-.panel{background:linear-gradient(180deg,var(--surface),#191430);border:1px solid var(--line);border-radius:18px;
-  padding:16px;position:relative;overflow:hidden}
-.panel::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;
-  background:linear-gradient(90deg,var(--pa,#FF8C1A),var(--pb,#9966FF));opacity:.85}
+main{max-width:1460px;margin:0 auto;padding:20px clamp(12px,2.6vw,26px) 36px;
+  display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:20px;align-items:start}
+.stage-col{min-width:0;display:flex;flex-direction:column;gap:20px}
+.sidebar{position:sticky;top:calc(var(--head-h) + 16px);display:flex;flex-direction:column;gap:16px;
+  max-height:calc(100vh - var(--head-h) - 30px);overflow-y:auto;padding-right:5px;padding-bottom:8px}
+.panel{background:linear-gradient(180deg,var(--surface),#171230);border:1px solid var(--line);border-radius:18px;padding:16px;position:relative;overflow:hidden}
+.panel::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--pa,#FF8C1A),var(--pb,#9966FF))}
 .panel-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .panel-title{font-family:var(--disp);font-weight:800;font-size:15px}
-.panel-sub{font-size:11px;color:var(--ink-faint);margin-top:1px}
-.panel-head .grow{flex:1}
-.count-badge{font-family:var(--mono);font-size:11px;font-weight:700;background:var(--surface3);border:1px solid var(--line);
-  color:var(--ink-dim);padding:3px 9px;border-radius:99px}
+.panel-sub{font-size:10.5px;color:var(--faint);margin-top:2px;line-height:1.5}
+.grow{flex:1}
+.count-badge{font-family:var(--mono);font-size:11px;font-weight:700;background:var(--surface3);border:1px solid var(--line);color:var(--dim);padding:3px 9px;border-radius:99px}
 
-.stage-card{--bz1:#4C97FF;--bz2:#9966FF;--glow:rgba(76,151,255,.35);border-radius:22px;padding:16px;border:1px solid transparent;
-  background:linear-gradient(180deg,#1E1836,#181330) padding-box,linear-gradient(125deg,var(--bz1),var(--bz2)) border-box;
-  box-shadow:0 0 70px -22px var(--glow),0 20px 50px -30px rgba(0,0,0,.8);transition:box-shadow .5s}
-.stage-card[data-theme="sunset"]{--bz1:#FF8C1A;--bz2:#FF6680;--glow:rgba(255,140,26,.4)}
-.stage-card[data-theme="acid"]{--bz1:#59C059;--bz2:#5CB1D6;--glow:rgba(89,192,89,.35)}
+.stage-card{--bz1:#4C97FF;--bz2:#9966FF;--glow:rgba(76,151,255,.34);border-radius:22px;padding:16px;border:1px solid transparent;
+  background:linear-gradient(180deg,#1D1738,#161129) padding-box,linear-gradient(125deg,var(--bz1),var(--bz2)) border-box;
+  box-shadow:0 0 64px -26px var(--glow),0 20px 46px -32px #000}
+body.decor-off .stage-card{box-shadow:none}
+.stage-card[data-theme="sunset"]{--bz1:#FF8C1A;--bz2:#FF3D9E;--glow:rgba(255,140,26,.4)}
+.stage-card[data-theme="acid"]{--bz1:#8CFF3D;--bz2:#5CB1D6;--glow:rgba(140,255,61,.3)}
 .stage-card[data-theme="candy"]{--bz1:#CF63CF;--bz2:#FFBF00;--glow:rgba(207,99,207,.4)}
 .stage-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
 .live-badge{display:flex;align-items:center;gap:7px;font-family:var(--disp);font-weight:800;font-size:13px}
-.live-dot{width:10px;height:10px;border-radius:50%;background:#5A5175}
-.live-dot.on{background:var(--ok);box-shadow:0 0 12px rgba(89,192,89,.9);animation:pulse 1.2s infinite}
-.live-dot.paused{background:var(--warn);box-shadow:0 0 12px rgba(255,191,0,.8)}
-.proj-name{font-size:13px;color:var(--ink-dim);font-weight:700;max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stage-head .grow{flex:1}
+.live-dot{width:10px;height:10px;border-radius:50%;background:#544B72}
+.live-dot.on{background:var(--acid);box-shadow:0 0 12px rgba(140,255,61,.9);animation:pulse 1.2s infinite}
+.live-dot.paused{background:var(--warn)}
+.proj-name{font-size:13px;color:var(--dim);font-weight:700;max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stage-shell{position:relative}
-.stage-frame{position:relative;width:100%;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#05030C;
-  border:1px solid rgba(0,0,0,.6);box-shadow:inset 0 0 0 1px rgba(153,102,255,.15)}
-/* ★マウス補正: スキャフォールド内部のレイアウトには一切 CSS を被せない（ズレの原因だった強制サイズ指定を撤去） */
+.stage-frame{position:relative;width:100%;aspect-ratio:4/3;border-radius:14px;overflow:hidden;background:#04030A;border:1px solid rgba(0,0,0,.7)}
 #stageMount{position:absolute;inset:0}
-.stage-shell.theater{position:fixed;inset:0;z-index:80;background:#05030C;padding:10px;display:flex}
+.stage-shell.theater{position:fixed;inset:0;z-index:80;background:#04030A;padding:10px;display:flex}
 .stage-shell.theater .stage-frame,.stage-shell:fullscreen .stage-frame{width:100%;height:100%;aspect-ratio:auto;border-radius:10px}
-.stage-shell:fullscreen{background:#05030C;padding:10px;display:flex}
+.stage-shell:fullscreen{background:#04030A;padding:10px;display:flex}
 .view-exit{position:absolute;top:10px;right:10px;z-index:8;display:none}
 .stage-shell.theater .view-exit,.stage-shell:fullscreen .view-exit{display:inline-flex}
-.stage-overlay{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(600px 400px at 50% 40%,rgba(36,29,61,.94),rgba(10,7,20,.97));text-align:center;padding:20px}
+.stage-overlay{position:absolute;inset:0;z-index:6;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;
+  background:radial-gradient(620px 420px at 50% 42%,rgba(34,27,60,.96),rgba(9,7,19,.98))}
 .stage-overlay.hidden{display:none}
-.ov-inner{max-width:440px;display:flex;flex-direction:column;align-items:center;gap:14px}
-.ov-title{font-family:var(--disp);font-weight:900;font-size:clamp(17px,2.4vw,22px)}
-.ov-sub{font-size:13px;color:var(--ink-dim);line-height:1.7}
+.ov-inner{max-width:460px;display:flex;flex-direction:column;align-items:center;gap:13px}
+.ov-title{font-family:var(--disp);font-weight:900;font-size:clamp(17px,2.3vw,22px)}
+.ov-sub{font-size:12.5px;color:var(--dim);line-height:1.75}
 .ov-btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.ov-mono{font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);word-break:break-all}
+.ov-mono{font-family:var(--mono);font-size:10px;color:var(--faint);word-break:break-all;line-height:1.7}
 .load-blocks{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
-.load-blocks svg{height:26px;width:auto;animation:stackin 1.4s ease-in-out infinite}
+.load-blocks svg{height:25px;width:auto;animation:stackin 1.4s ease-in-out infinite}
 .load-blocks svg:nth-child(2){animation-delay:.18s;margin-left:10px}
 .load-blocks svg:nth-child(3){animation-delay:.36s;margin-left:20px}
-@keyframes stackin{0%,100%{transform:translateY(0);opacity:.65}45%{transform:translateY(-7px);opacity:1}}
-.demo-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:5;background:rgba(14,11,26,.85);
-  border:1px solid var(--line2);backdrop-filter:blur(6px);padding:8px 16px;border-radius:99px;font-size:12px;font-weight:700;
-  color:var(--ink-dim);white-space:nowrap;transition:opacity .6s,transform .6s;pointer-events:none;max-width:94%;overflow:hidden;text-overflow:ellipsis}
+@keyframes stackin{0%,100%{transform:translateY(0);opacity:.6}45%{transform:translateY(-7px);opacity:1}}
+.demo-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:5;background:rgba(12,10,22,.92);
+  border:1px solid var(--line2);padding:8px 15px;border-radius:99px;font-size:11.5px;font-weight:700;color:var(--dim);
+  white-space:nowrap;transition:opacity .6s,transform .6s;pointer-events:none;max-width:94%;overflow:hidden;text-overflow:ellipsis}
 .demo-hint.gone{opacity:0;transform:translateX(-50%) translateY(10px)}
 .demo-hint b{color:var(--events)}
 .transport{display:flex;align-items:center;gap:9px;margin-top:14px;flex-wrap:wrap}
-.t-divider{width:1px;height:26px;background:var(--line2);margin:0 3px}
-.transport .grow{flex:1}
-.turbo-chip{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:12px;cursor:pointer;
-  font-family:var(--disp);font-weight:800;font-size:12.5px;border:1px solid var(--line);background:var(--surface3);
-  color:var(--ink-dim);transition:all .2s;user-select:none}
+.t-divider{width:1px;height:26px;background:var(--line2);margin:0 2px}
+.turbo-chip{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:12px;cursor:pointer;font-family:var(--disp);
+  font-weight:800;font-size:12.5px;border:1px solid var(--line);background:var(--surface3);color:var(--dim);transition:all .2s}
 .turbo-chip svg{width:15px;height:15px}
-.turbo-chip[aria-pressed="true"]{background:linear-gradient(120deg,#FFBF00,#FFAB19);color:#2B1D00;border-color:transparent;
-  box-shadow:0 0 22px -4px rgba(255,191,0,.7)}
-.fps-chip{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--sensing)}
-.stats-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:13px}
-.stat-chip{display:flex;align-items:center;gap:7px;background:var(--surface2);border:1px solid var(--line);
-  border-radius:10px;padding:7px 11px;font-size:11.5px;color:var(--ink-faint);font-weight:700}
-.stat-chip b{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
-.stat-chip .dot{width:7px;height:7px;border-radius:2px;flex:none}
-.stat-chip.hot b{color:var(--events)}
+.turbo-chip[aria-pressed="true"]{background:linear-gradient(118deg,#FFD34D,#FFAB19);color:#2B1D00;border-color:transparent;box-shadow:0 0 20px -6px rgba(255,191,0,.85)}
 
-.lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
-.sprite-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:322px;overflow-y:auto;padding-right:4px}
-.sprite-card{background:var(--surface2);border:1px solid var(--line);border-radius:13px;padding:10px;display:flex;gap:10px;
-  align-items:center;transition:border-color .2s;min-width:0}
-.sprite-card:hover{border-color:var(--line2)}
-.sprite-card.off{opacity:.5}
-.sprite-thumb{width:46px;height:46px;flex:none;border-radius:10px;background:#120E22;border:1px solid var(--line);
-  display:flex;align-items:center;justify-content:center;overflow:hidden}
+/* テレメトリ */
+.telemetry{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin-top:13px}
+.tm{background:#14102A;border:1px solid var(--line);border-radius:11px;padding:8px 10px;min-width:0}
+.tm-k{font-size:9.5px;color:var(--faint);font-weight:700;letter-spacing:.07em;text-transform:uppercase;font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-v{font-family:var(--mono);font-size:16px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums;color:var(--tc,var(--ink));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-v small{font-size:10px;color:var(--faint);font-weight:700;margin-left:2px}
+.spark-wrap{margin-top:9px;background:#14102A;border:1px solid var(--line);border-radius:11px;padding:8px 10px;display:flex;align-items:center;gap:11px}
+.spark-wrap canvas{flex:1;height:42px;width:100%;display:block;min-width:0}
+.spark-legend{font-family:var(--mono);font-size:9.5px;color:var(--faint);font-weight:700;writing-mode:vertical-rl;letter-spacing:.08em;flex:none}
+
+/* ベンチ */
+.bench-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.speed-badge{font-family:var(--mono);font-weight:800;font-size:30px;line-height:1;padding:12px 18px;border-radius:14px;
+  background:linear-gradient(120deg,rgba(140,255,61,.16),rgba(255,61,158,.16));border:1px solid rgba(140,255,61,.4);color:var(--acid);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.speed-badge small{display:block;font-size:9.5px;color:var(--dim);letter-spacing:.1em;margin-top:5px;font-weight:700}
+.bench-actions{display:flex;gap:8px;flex-wrap:wrap;flex:1;justify-content:flex-end}
+.bench-status{font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-bottom:7px;min-height:17px}
+.bench-status b{color:var(--events)}
+.progress{height:6px;border-radius:99px;background:#14102A;border:1px solid var(--line);overflow:hidden;margin-bottom:14px}
+.progress i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#FFBF00,#FF3D9E,#8CFF3D);transition:width .18s linear}
+.chart{display:flex;flex-direction:column;gap:9px}
+.brow{display:grid;grid-template-columns:132px minmax(0,1fr) 108px;gap:10px;align-items:center}
+.br-label{font-size:11.5px;font-weight:700;color:var(--dim);display:flex;align-items:center;gap:6px;min-width:0}
+.br-label i{width:9px;height:9px;border-radius:3px;background:var(--bc);flex:none;box-shadow:0 0 9px -1px var(--bc)}
+.br-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.br-track{height:20px;background:#14102A;border:1px solid var(--line);border-radius:7px;overflow:hidden;position:relative}
+.br-fill{height:100%;width:0%;border-radius:6px;transition:width .7s cubic-bezier(.2,.9,.3,1);
+  background:linear-gradient(90deg,color-mix(in srgb,var(--bc) 55%,#000),var(--bc));
+  box-shadow:0 0 18px -6px var(--bc)}
+.br-fill::after{content:"";position:absolute;inset:0;background-image:repeating-linear-gradient(115deg,rgba(255,255,255,.10) 0 6px,transparent 6px 13px);opacity:.5}
+.br-val{font-family:var(--mono);font-size:11.5px;font-weight:800;color:var(--bc);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bench-note{font-size:11px;color:var(--faint);line-height:1.75;margin-top:12px;padding-top:11px;border-top:1px dashed var(--line)}
+.bench-note b{color:var(--dim)}
+.sub-head{font-family:var(--mono);font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--faint);margin:16px 0 9px;display:flex;align-items:center;gap:8px}
+.sub-head::after{content:"";flex:1;height:1px;background:var(--line)}
+
+.lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.span-2{grid-column:1/-1}
+.sprite-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;max-height:280px;overflow-y:auto;padding-right:4px}
+.sprite-card{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:9px;display:flex;gap:9px;align-items:center;min-width:0}
+.sprite-card.off{opacity:.48}
+.sprite-thumb{width:42px;height:42px;flex:none;border-radius:9px;background:#120E22;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;overflow:hidden}
 .sprite-thumb img{max-width:88%;max-height:88%;object-fit:contain}
-.sprite-thumb .ini{font-family:var(--disp);font-weight:900;color:var(--looks);font-size:18px}
+.sprite-thumb .ini{font-family:var(--disp);font-weight:900;color:var(--looks);font-size:17px}
 .sprite-info{min-width:0;flex:1}
-.sprite-name{font-weight:700;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sprite-nums{font-family:var(--mono);font-size:10px;color:var(--ink-faint);margin-top:3px;line-height:1.5}
-.sprite-eye{width:30px;height:30px;flex:none;border-radius:9px;padding:0}
-.sprite-eye svg{width:15px;height:15px}
-.empty-note{font-size:12.5px;color:var(--ink-faint);padding:18px 6px;text-align:center;line-height:1.8}
-.log-body{font-family:var(--mono);font-size:11.5px;line-height:1.9;max-height:322px;overflow-y:auto;background:#120E22;
-  border:1px solid var(--line);border-radius:12px;padding:10px 12px}
-.log-line{display:flex;gap:8px;align-items:baseline;animation:login .25s ease}
-@keyframes login{from{opacity:0;transform:translateX(-6px)}}
-.log-time{color:#5A5175;flex:none}
-.log-tag{flex:none;font-weight:700;font-size:10px;padding:0 6px;border-radius:5px}
+.sprite-name{font-weight:700;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sprite-nums{font-family:var(--mono);font-size:9.5px;color:var(--faint);margin-top:3px}
+.sprite-eye{width:29px;height:29px;flex:none;border-radius:8px;padding:0}
+.sprite-eye svg{width:14px;height:14px}
+.empty-note{font-size:12px;color:var(--faint);padding:16px 6px;text-align:center;line-height:1.8}
+.insp-summary{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:9px}
+.ins-chip{font-family:var(--mono);font-size:10.5px;font-weight:700;padding:4px 9px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);color:var(--dim)}
+.ins-chip b{color:var(--ink)}
+.insp-list{max-height:236px;overflow-y:auto;display:flex;flex-direction:column;gap:5px;padding-right:4px}
+.insp-row{display:grid;grid-template-columns:minmax(0,1fr) 66px 46px 30px;gap:8px;align-items:center;background:#14102A;border:1px solid var(--line);border-radius:9px;padding:6px 9px}
+.insp-name{font-family:var(--mono);font-size:10.5px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.insp-size{font-family:var(--mono);font-size:10px;color:var(--faint);text-align:right}
+.insp-m{font-family:var(--mono);font-size:9px;font-weight:800;text-align:center;padding:2px 0;border-radius:5px;background:rgba(92,177,214,.14);color:var(--sensing)}
+.insp-c{font-family:var(--mono);font-size:9.5px;font-weight:800;text-align:center}
+.insp-c.ok{color:var(--ok)}.insp-c.bad{color:var(--err)}.insp-c.skip{color:var(--faint)}
+.log-body{font-family:var(--mono);font-size:11px;line-height:1.85;max-height:210px;overflow-y:auto;background:#120E22;border:1px solid var(--line);border-radius:12px;padding:9px 11px}
+.log-line{display:flex;gap:8px;align-items:baseline}
+.log-time{color:#544B72;flex:none}
+.log-tag{flex:none;font-weight:800;font-size:9.5px;padding:0 6px;border-radius:5px}
 .log-tag.info{color:var(--info);background:rgba(92,177,214,.12)}
 .log-tag.ok{color:var(--ok);background:rgba(89,192,89,.12)}
 .log-tag.warn{color:var(--warn);background:rgba(255,191,0,.12)}
 .log-tag.err{color:var(--err);background:rgba(255,102,128,.14)}
 .log-tag.vm{color:var(--looks);background:rgba(153,102,255,.14)}
-.log-msg{color:var(--ink-dim);word-break:break-word}
+.log-tag.wasm{color:var(--jit);background:rgba(255,61,158,.14)}
+.log-msg{color:var(--dim);word-break:break-word}
 
-.dropzone{border:2px dashed var(--line2);border-radius:14px;padding:20px 14px;text-align:center;cursor:pointer;
-  transition:all .25s;background:rgba(153,102,255,.04);display:flex;flex-direction:column;align-items:center;gap:10px}
-.dropzone:hover{border-color:var(--vars);background:rgba(255,140,26,.07);box-shadow:0 0 30px -10px rgba(255,140,26,.4)}
+.dropzone{border:2px dashed var(--line2);border-radius:14px;padding:18px 14px;text-align:center;cursor:pointer;
+  transition:border-color .25s,background .25s,box-shadow .25s;background:rgba(153,102,255,.05);display:flex;flex-direction:column;align-items:center;gap:9px}
+.dropzone:hover{border-color:var(--vars);background:rgba(255,140,26,.08);box-shadow:0 0 26px -12px rgba(255,140,26,.7)}
 .dz-blocks{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
-.dz-blocks svg{height:20px;width:auto}
+.dz-blocks svg{height:19px;width:auto}
 .dz-blocks svg:nth-child(2){margin-left:8px}
 .dz-blocks svg:nth-child(3){margin-left:16px}
-.dz-main{font-family:var(--disp);font-weight:800;font-size:14px}
-.dz-sub{font-size:11px;color:var(--ink-faint);line-height:1.7}
-.file-meta{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-top:10px;display:flex;gap:8px;align-items:center;min-height:18px}
+.dz-main{font-family:var(--disp);font-weight:800;font-size:13.5px}
+.dz-sub{font-size:10.5px;color:var(--faint);line-height:1.7}
+.file-meta{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:10px;display:flex;gap:7px;align-items:center;min-height:17px}
 .file-meta .fname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.upload-btns{display:flex;gap:8px;margin-top:12px}
-.upload-btns .btn{flex:1;font-size:12.5px;padding:9px 10px}
-
-.ctl-list{display:flex;flex-direction:column;gap:4px}
-.ctl-row{display:flex;align-items:center;gap:11px;padding:8px 6px;border-radius:11px;transition:background .2s}
-.ctl-row:hover{background:rgba(153,102,255,.06)}
-.ctl-ico{width:30px;height:30px;flex:none;border-radius:9px;display:flex;align-items:center;justify-content:center;
-  color:var(--ac,#FF8C1A);background:color-mix(in srgb,var(--ac,#FF8C1A) 14%,transparent);
-  border:1px solid color-mix(in srgb,var(--ac,#FF8C1A) 30%,transparent)}
-.ctl-ico svg{width:16px;height:16px}
+.upload-btns{display:flex;gap:8px;margin-top:11px}
+.upload-btns .btn{flex:1;font-size:12px;padding:9px 8px}
+.ctl-list{display:flex;flex-direction:column;gap:3px}
+.ctl-row{display:flex;align-items:center;gap:10px;padding:7px 6px;border-radius:11px;transition:background .2s}
+.ctl-row:hover{background:rgba(153,102,255,.07)}
+.ctl-row.hero{background:linear-gradient(100deg,rgba(255,61,158,.10),rgba(153,102,255,.05));border:1px solid rgba(255,61,158,.24)}
+.ctl-ico{width:29px;height:29px;flex:none;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--ac,#FF8C1A);
+  background:color-mix(in srgb,var(--ac,#FF8C1A) 15%,transparent);border:1px solid color-mix(in srgb,var(--ac,#FF8C1A) 32%,transparent)}
+.ctl-ico svg{width:15px;height:15px}
 .ctl-label{flex:1;min-width:0}
-.ctl-name{font-size:12.5px;font-weight:700}
-.ctl-desc{font-size:10px;color:var(--ink-faint);margin-top:1px;line-height:1.5}
-.switch{position:relative;width:44px;height:24px;flex:none;border-radius:99px;border:1px solid var(--line2);
-  background:var(--surface3);cursor:pointer;transition:background .2s,border-color .2s;padding:0}
-.switch .knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#B9AEDC;
-  transition:transform .22s cubic-bezier(.5,1.6,.4,1),background .2s}
-.switch[aria-checked="true"]{background:var(--ac,#FF8C1A);border-color:transparent;box-shadow:0 0 14px -3px var(--ac,#FF8C1A)}
+.ctl-name{font-size:12px;font-weight:700}
+.ctl-desc{font-size:9.5px;color:var(--faint);margin-top:1px;line-height:1.5}
+.switch{position:relative;width:44px;height:24px;flex:none;border-radius:99px;border:1px solid var(--line2);background:var(--surface3);cursor:pointer;transition:background .2s,border-color .2s;padding:0}
+.switch .knob{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#B9AEDC;transition:transform .22s cubic-bezier(.5,1.6,.4,1),background .2s}
+.switch[aria-checked="true"]{background:var(--ac,#FF8C1A);border-color:transparent;box-shadow:0 0 14px -4px var(--ac,#FF8C1A)}
 .switch[aria-checked="true"] .knob{transform:translateX(20px);background:#fff}
-input[type=range]{-webkit-appearance:none;appearance:none;width:112px;height:6px;border-radius:99px;flex:none;cursor:pointer;
-  background:linear-gradient(90deg,var(--ac,#FF8C1A) var(--p,50%),#2A2344 var(--p,50%))}
-input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;border-radius:50%;background:#fff;
-  border:3px solid var(--ac,#FF8C1A);box-shadow:0 0 10px color-mix(in srgb,var(--ac,#FF8C1A) 60%,transparent);cursor:grab}
+input[type=range]{-webkit-appearance:none;appearance:none;width:106px;height:6px;border-radius:99px;flex:none;cursor:pointer;
+  background:linear-gradient(90deg,var(--ac,#FF8C1A) var(--p,50%),#2B2348 var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid var(--ac,#FF8C1A);cursor:grab}
 input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#fff;border:3px solid var(--ac,#FF8C1A);cursor:grab}
-.range-val{font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--ac,#FF8C1A);width:36px;text-align:right;flex:none}
-select,.txt-input{background:var(--surface3);border:1px solid var(--line2);color:var(--ink);border-radius:10px;
-  font-family:var(--body);font-weight:700;font-size:12px;padding:8px 10px;cursor:pointer;max-width:150px}
-select{appearance:none;-webkit-appearance:none;padding-right:26px;
+.range-val{font-family:var(--mono);font-size:11px;font-weight:800;color:var(--ac,#FF8C1A);width:34px;text-align:right;flex:none}
+select,.txt-input{background:var(--surface3);border:1px solid var(--line2);color:var(--ink);border-radius:10px;font-family:var(--body);font-weight:700;font-size:11.5px;padding:8px 10px;cursor:pointer;max-width:142px}
+select{appearance:none;-webkit-appearance:none;padding-right:25px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23B9AEDC' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:right 9px center}
-.txt-input{cursor:text;width:140px}
+.txt-input{cursor:text;width:132px}
 .ctl-foot{display:flex;gap:8px;margin-top:12px;align-items:center}
-.ctl-foot .btn{flex:1;font-size:12px;padding:9px 8px}
-.saved-chip{font-size:10px;color:var(--ok);font-weight:700;display:flex;align-items:center;gap:4px;white-space:nowrap}
-.saved-chip svg{width:12px;height:12px}
-.bench-btn{width:100%;margin-top:12px;font-size:13.5px;padding:12px}
-.bench-info{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin-top:9px;text-align:center;min-height:16px}
-.bench-info b{color:var(--events)}
-.preset-badge{font-family:var(--mono);font-size:10px;font-weight:700;padding:3px 9px;border-radius:99px;
-  background:linear-gradient(120deg,rgba(255,191,0,.18),rgba(255,140,26,.18));border:1px solid rgba(255,191,0,.4);color:var(--events)}
-
-.var-list{display:flex;flex-direction:column;gap:7px;max-height:250px;overflow-y:auto;padding-right:4px}
-.var-row{display:flex;align-items:center;gap:9px;background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:8px 11px}
-.var-dot{width:9px;height:9px;border-radius:3px;background:var(--vars);flex:none;box-shadow:0 0 8px rgba(255,140,26,.6)}
-.var-name{flex:1;font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:5px}
-.var-name svg{width:13px;height:13px;color:var(--info);flex:none}
-.var-val{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--vars);background:#120E22;border:1px solid var(--line);
-  border-radius:8px;padding:5px 8px;width:96px;text-align:right}
+.ctl-foot .btn{flex:1;font-size:11.5px;padding:9px 6px}
+.preset-badge{font-family:var(--mono);font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;background:linear-gradient(120deg,rgba(255,191,0,.2),rgba(255,61,158,.2));border:1px solid rgba(255,191,0,.42);color:var(--events)}
+.var-list{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow-y:auto;padding-right:4px}
+.var-row{display:flex;align-items:center;gap:9px;background:var(--surface2);border:1px solid var(--line);border-radius:11px;padding:7px 10px}
+.var-dot{width:9px;height:9px;border-radius:3px;background:var(--vars);flex:none}
+.var-name{flex:1;font-size:11.5px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.var-val{font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--vars);background:#120E22;border:1px solid var(--line);border-radius:8px;padding:5px 8px;width:92px;text-align:right}
 .var-val:focus{border-color:var(--vars)}
-
-.drop-scrim{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;
-  background:rgba(11,8,22,.86);backdrop-filter:blur(8px)}
+.drop-scrim{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:rgba(9,7,19,.93)}
 .drop-scrim.on{display:flex}
-.drop-box{border:3px dashed var(--vars);border-radius:26px;padding:52px 64px;text-align:center;
-  background:rgba(255,140,26,.06);animation:dropbreath 1.4s ease-in-out infinite}
-@keyframes dropbreath{50%{transform:scale(1.03);box-shadow:0 0 60px -12px rgba(255,140,26,.6)}}
-.drop-box svg{width:52px;height:52px;color:var(--vars);animation:bob 1.2s ease-in-out infinite alternate}
-.drop-box h2{font-family:var(--disp);font-weight:900;font-size:24px;margin-top:14px}
-.drop-box p{color:var(--ink-dim);font-size:13px;margin-top:6px}
-.toasts{position:fixed;left:16px;bottom:16px;z-index:100;display:flex;flex-direction:column;gap:9px;max-width:min(380px,90vw)}
-.toast{display:flex;align-items:center;gap:10px;background:rgba(28,23,48,.95);backdrop-filter:blur(8px);
-  border:1px solid var(--line2);border-left:4px solid var(--tc,#5CB1D6);border-radius:12px;padding:11px 14px;
-  font-size:12.5px;font-weight:700;box-shadow:0 10px 30px -10px rgba(0,0,0,.7);cursor:pointer;
-  animation:toastin .3s cubic-bezier(.3,1.4,.5,1)}
-.toast.out{animation:toastout .3s ease forwards}
-@keyframes toastin{from{opacity:0;transform:translateX(-24px)}}
-@keyframes toastout{to{opacity:0;transform:translateX(-24px)}}
-.toast .t-dot{width:8px;height:8px;border-radius:50%;background:var(--tc);flex:none;box-shadow:0 0 10px var(--tc)}
-footer{max-width:1400px;margin:0 auto;padding:8px clamp(12px,3vw,28px) 34px;color:var(--ink-faint);font-size:11.5px;line-height:1.9}
+.drop-box{border:3px dashed var(--vars);border-radius:26px;padding:48px 60px;text-align:center;background:rgba(255,140,26,.07)}
+.drop-box svg{width:50px;height:50px;color:var(--vars)}
+.drop-box h2{font-family:var(--disp);font-weight:900;font-size:23px;margin-top:12px}
+.drop-box p{color:var(--dim);font-size:12.5px;margin-top:6px}
+.toasts{position:fixed;left:16px;bottom:16px;z-index:100;display:flex;flex-direction:column;gap:9px;max-width:min(390px,90vw)}
+.toast{display:flex;align-items:center;gap:10px;background:#1E1838;border:1px solid var(--line2);border-left:4px solid var(--tc,#5CB1D6);
+  border-radius:12px;padding:11px 14px;font-size:12.5px;font-weight:700;box-shadow:0 12px 30px -14px #000;cursor:pointer;animation:tin .3s cubic-bezier(.3,1.4,.5,1)}
+.toast.out{animation:tout .3s ease forwards}
+@keyframes tin{from{opacity:0;transform:translateX(-24px)}}
+@keyframes tout{to{opacity:0;transform:translateX(-24px)}}
+.toast .t-dot{width:8px;height:8px;border-radius:50%;background:var(--tc);flex:none}
+footer{max-width:1460px;margin:0 auto;padding:6px clamp(12px,2.6vw,26px) 34px;color:var(--faint);font-size:11px;line-height:1.95}
 .foot-dots{display:flex;gap:5px;margin-bottom:10px}
-.foot-dots span{width:14px;height:8px;border-radius:3px}
-footer b{color:var(--ink-dim)}
-.reveal{opacity:0;transform:translateY(16px);transition:opacity .7s ease var(--d,0s),transform .7s cubic-bezier(.2,.8,.3,1) var(--d,0s)}
+.foot-dots span{width:15px;height:8px;border-radius:3px}
+footer b{color:var(--dim)}
+.reveal{opacity:0;transform:translateY(15px);transition:opacity .65s ease var(--d,0s),transform .65s cubic-bezier(.2,.8,.3,1) var(--d,0s)}
 .reveal.in{opacity:1;transform:none}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
-  .reveal{opacity:1;transform:none}
-}
-@media (max-width:1080px){
-  main{grid-template-columns:1fr}
-  .sidebar{position:static;max-height:none;overflow:visible}
-  .lower-grid{grid-template-columns:1fr}
-}
-@media (max-width:640px){
-  :root{--head-h:60px}
-  .brand-sub{display:none}
-  .brand-name{font-size:16px}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
+@media (max-width:1120px){main{grid-template-columns:1fr}.sidebar{position:static;max-height:none;overflow:visible}.lower-grid{grid-template-columns:1fr}.span-2{grid-column:auto}}
+@media (max-width:680px){
+  :root{--head-h:62px}
+  .brand-sub,.badges{display:none}
+  .brand-name{font-size:15px}
+  .brand-logo{width:36px;height:36px}
   .status-pill{padding:6px 10px;font-size:11px}
-  .topbar{gap:8px}
-  #openBtn span{display:none}
-  #openBtn{width:42px;height:42px;padding:0}
+  #openBtn span{display:none}#openBtn{width:42px;height:42px;padding:0}
   .sprite-grid{grid-template-columns:1fr}
+  .brow{grid-template-columns:96px minmax(0,1fr) 84px;gap:7px}
+  .br-label{font-size:10.5px}
+  .speed-badge{font-size:24px;padding:10px 14px}
+  .bench-actions{justify-content:stretch}.bench-actions .btn{flex:1}
+  .drop-box{padding:32px 24px;margin:0 14px}
+  .proj-name{max-width:14ch}
   .transport .btn-flag{flex:1}
-  .drop-box{padding:34px 26px;margin:0 16px}
-  .proj-name{max-width:16ch}
 }
 </style>
 </head>
-<body>
+<body class="decor-auto">
 
 <svg style="display:none" xmlns="http://www.w3.org/2000/svg">
   <symbol id="puzzle" viewBox="0 0 120 46"><path d="M8 0 H16 L20 6 H36 L40 0 H112 Q120 0 120 8 V32 Q120 40 112 40 H40 L36 46 H20 L16 40 H8 Q0 40 0 32 V8 Q0 0 8 0 Z"/></symbol>
@@ -330,1316 +339,1263 @@ footer b{color:var(--ink-dim)}
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.8A.8.8 0 0 1 9.8 4h4.4a.8.8 0 0 1 .8.8V7m3 0-.8 12.2a1.8 1.8 0 0 1-1.8 1.8H8.6a1.8 1.8 0 0 1-1.8-1.8L6 7" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z" stroke="currentColor" stroke-width="1.9" fill="none"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M9.9 6.3A9.4 9.4 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a17 17 0 0 1-3.3 3.9M6 8.3A16 16 0 0 0 2.5 12S6 18.2 12 18.2c1.1 0 2.1-.2 3-.5" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/></symbol>
-  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 10 3.8 3.8 0 0 1 17.5 18z" fill="currentColor"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.9" fill="none"/><path d="M8 12.5l2.6 2.6L16 9.5" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 22 20H2z" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linejoin="round"/><path d="M12 9.5v5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/></symbol>
-  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" stroke="currentColor" stroke-width="1.9" fill="none"/><path d="M12 13.5V9.8M9.5 3h5M12 3v3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M18.5 7.5l1.5-1.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" stroke="currentColor" stroke-width="1.9" fill="none"/><path d="M12 13.5V9.8M9.5 3h5M12 3v3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   <symbol id="i-fence" viewBox="0 0 24 24"><path d="M5 21V8l2.5-3L10 8v13M14 21V8l2.5-3L19 8v13M3 12h18M3 17h18" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-clone" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" stroke="currentColor" stroke-width="1.9" fill="none"/><path d="M16 4H6.5A2.5 2.5 0 0 0 4 6.5V16" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/></symbol>
-  <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M5 3l14 7.5-6.2 1.8L9.5 19z" fill="currentColor"/><path d="M13.5 13.5L19 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.9" fill="none"/><rect x="10" y="10" width="4" height="4" rx="1" fill="currentColor"/><path d="M9.5 3v3.5M14.5 3v3.5M9.5 17.5V21M14.5 17.5V21M3 9.5h3.5M3 14.5h3.5M17.5 9.5H21M17.5 14.5H21" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 4.5l-3 15" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M3.5 12h17" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round"/></symbol>
 </svg>
 
-<div class="bg" aria-hidden="true">
-  <div class="aurora au1"></div><div class="aurora au2"></div><div class="aurora au3"></div>
-  <div id="bgBlocks"></div>
-  <div class="grain"></div>
-</div>
+<div class="bg" aria-hidden="true"><div id="bgBlocks"></div><div class="grain"></div></div>
 
 <header class="topbar">
   <div class="brand">
     <svg class="brand-logo" viewBox="0 0 44 44" aria-hidden="true">
-      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFAB19"/><stop offset=".6" stop-color="#FF8C1A"/><stop offset="1" stop-color="#FF6680"/></linearGradient></defs>
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD34D"/><stop offset=".55" stop-color="#FF8C1A"/><stop offset="1" stop-color="#FF3D9E"/></linearGradient></defs>
       <rect width="44" height="44" rx="12" fill="url(#lg)"/>
-      <path d="M25 8 14 25h7l-2 11 11-15h-7z" fill="#fff"/>
-      <circle cx="35" cy="35" r="8" fill="#59C059" stroke="#151126" stroke-width="2"/>
-      <path d="M32.6 31.5v7M32.6 32c1.6-.9 3.2.9 4.8.2v3.6c-1.6.9-3.2-.9-4.8-.2z" fill="#fff"/>
+      <path d="M25 7 13 25h7.5l-2 12 11.5-16h-7z" fill="#fff"/>
+      <circle cx="35" cy="35" r="8" fill="#8CFF3D" stroke="#120E22" stroke-width="2"/>
+      <path d="M32.6 31.5v7M32.6 32c1.6-.9 3.2.9 4.8.2v3.6c-1.6.9-3.2-.9-4.8-.2z" fill="#120E22"/>
     </svg>
-    <div class="brand-txt">
+    <div>
       <div class="brand-name">Scratch Mod Player</div>
-      <div class="brand-sub">TURBOWARP VM ・ 高速ランタイム ・ マウス補正</div>
+      <div class="brand-sub">JIT COMPILER ・ WASM CRC ・ TELEMETRY</div>
     </div>
   </div>
-  <div class="status-pill" id="statusPill"><span class="status-dot load" id="statusDot"></span><span id="statusText">エンジン取得中…</span></div>
+  <div class="badges">
+    <span class="badge" id="jitChip"><span class="bd"></span><span id="jitChipText">JIT —</span></span>
+    <span class="badge" id="wasmChip"><span class="bd"></span><span id="wasmChipText">WASM —</span></span>
+  </div>
+  <div class="status-pill"><span class="status-dot load" id="statusDot"></span><span id="statusText">起動中…</span></div>
   <div class="spacer"></div>
-  <button class="btn icon-btn" id="muteBtn" aria-label="サウンドをミュート" title="マスターミュート">
-    <svg id="muteIcon"><use href="#i-volume"/></svg>
-  </button>
+  <button class="btn icon-btn" id="muteBtn" aria-label="サウンドをミュート" title="マスターミュート"><svg id="muteIcon"><use href="#i-volume"/></svg></button>
   <button class="btn btn-primary" id="openBtn" data-act="pick-file"><svg><use href="#i-upload"/></svg><span>.sb3 を開く</span></button>
 </header>
 
 <main>
   <section class="stage-col">
-    <div class="stage-card reveal" id="stageCard" data-theme="midnight" style="--d:.05s">
+    <div class="stage-card reveal" id="stageCard" data-theme="midnight" style="--d:.04s">
       <div class="stage-head">
         <div class="live-badge"><span class="live-dot" id="liveDot"></span><span id="liveText">停止中</span></div>
         <div class="proj-name" id="projName">プロジェクト未読込</div>
         <div class="grow"></div>
         <span class="chip" id="resChip">480×360</span>
-        <span class="chip fps-chip" id="fpsChip">60 FPS</span>
+        <span class="chip" id="fpsChip">60 FPS</span>
       </div>
       <div class="stage-shell" id="stageShell">
         <div class="stage-frame" id="stageFrame">
           <div id="stageMount"></div>
           <div class="stage-overlay" id="stageOverlay"></div>
-          <div class="demo-hint gone" id="demoHint">🖱 軌跡はカーソルに正確に追従 ・ <b>Space</b> クリア ・ <b>↑↓</b> ペンの太さ</div>
+          <div class="demo-hint gone" id="demoHint">🖱 カーソルに正確追従 ・ <b>Space</b> クリア ・ <b>↑↓</b> ペンの太さ</div>
           <button class="btn icon-btn view-exit" data-act="exit-view" aria-label="全画面を終了"><svg><use href="#i-compress"/></svg></button>
         </div>
       </div>
       <div class="transport">
         <button class="btn btn-flag" id="flagBtn" disabled><svg><use href="#i-flag"/></svg>実行</button>
-        <button class="btn icon-btn" id="pauseBtn" disabled aria-label="一時停止" title="一時停止"><svg id="pauseIcon"><use href="#i-pause"/></svg></button>
-        <button class="btn btn-stop icon-btn" id="stopBtn" disabled aria-label="停止" title="すべて停止"><svg><use href="#i-stop"/></svg></button>
+        <button class="btn icon-btn" id="pauseBtn" disabled aria-label="一時停止"><svg id="pauseIcon"><use href="#i-pause"/></svg></button>
+        <button class="btn btn-stop icon-btn" id="stopBtn" disabled aria-label="停止"><svg><use href="#i-stop"/></svg></button>
         <div class="t-divider"></div>
-        <button class="turbo-chip" id="turboChip" aria-pressed="true" title="ターボモード切替"><svg><use href="#i-bolt"/></svg>ターボ</button>
+        <button class="turbo-chip" id="turboChip" aria-pressed="true"><svg><use href="#i-bolt"/></svg>ターボ</button>
         <div class="grow"></div>
-        <button class="btn icon-btn" id="shotBtn" disabled aria-label="スクリーンショット" title="ステージを PNG 保存"><svg><use href="#i-camera"/></svg></button>
-        <button class="btn icon-btn" id="exportBtn" disabled aria-label="sb3 を書き出し" title="現在の .sb3 をダウンロード"><svg><use href="#i-download"/></svg></button>
-        <button class="btn icon-btn" id="fsBtn" aria-label="全画面" title="全画面表示"><svg id="fsIcon"><use href="#i-expand"/></svg></button>
+        <button class="btn icon-btn" id="shotBtn" disabled aria-label="スクリーンショット" title="PNG 保存"><svg><use href="#i-camera"/></svg></button>
+        <button class="btn icon-btn" id="exportBtn" disabled aria-label="sb3 書き出し" title=".sb3 ダウンロード"><svg><use href="#i-download"/></svg></button>
+        <button class="btn icon-btn" id="fsBtn" aria-label="全画面" title="全画面"><svg id="fsIcon"><use href="#i-expand"/></svg></button>
       </div>
-      <div class="stats-row">
-        <span class="stat-chip hot"><span class="dot" style="background:var(--events)"></span>実効 <b id="stSteps">—</b> step/s</span>
-        <span class="stat-chip"><span class="dot" style="background:var(--sensing)"></span>マウス <b id="stMouse">—</b></span>
-        <span class="stat-chip hot"><span class="dot" style="background:var(--vars)"></span>ベンチ <b id="stBench">—</b></span>
-        <span class="stat-chip"><span class="dot" style="background:var(--motion)"></span>スプライト <b id="stSprites">—</b></span>
-        <span class="stat-chip"><span class="dot" style="background:var(--looks)"></span>ブロック <b id="stBlocks">—</b></span>
-        <span class="stat-chip"><span class="dot" style="background:var(--ops)"></span>拡張 <b id="stExt">—</b></span>
-        <span class="stat-chip"><span class="dot" style="background:var(--sound)"></span>サイズ <b id="stSize">—</b></span>
+      <div class="telemetry">
+        <div class="tm" style="--tc:var(--acid)"><div class="tm-k">Render FPS</div><div class="tm-v" id="tFps">—</div></div>
+        <div class="tm" style="--tc:var(--motion)"><div class="tm-k">VM Step/s</div><div class="tm-v" id="tStep">—</div></div>
+        <div class="tm" style="--tc:var(--events)"><div class="tm-k">VM ms/step</div><div class="tm-v" id="tMs">—</div></div>
+        <div class="tm" style="--tc:var(--jit)"><div class="tm-k">Compiled</div><div class="tm-v" id="tCompiled">—</div></div>
+        <div class="tm" style="--tc:var(--looks)"><div class="tm-k">Threads</div><div class="tm-v" id="tThreads">—</div></div>
+        <div class="tm" style="--tc:var(--sensing)"><div class="tm-k">Mouse x,y</div><div class="tm-v" id="tMouse">—</div></div>
       </div>
+      <div class="spark-wrap"><span class="spark-legend">FPS 60s</span><canvas id="spark" width="600" height="84" aria-label="FPS 履歴グラフ"></canvas></div>
     </div>
 
+    <section class="panel reveal" style="--pa:#8CFF3D;--pb:#FF3D9E;--d:.12s">
+      <div class="panel-head">
+        <div><div class="panel-title">⚡ 高速化ベンチマーク</div><div class="panel-sub">同じプロジェクトを 3 つの実行方式で実測比較（対数スケール）</div></div>
+      </div>
+      <div class="bench-top">
+        <div class="speed-badge" id="speedBadge">×—<small>JIT / SCRATCH互換</small></div>
+        <div class="bench-actions">
+          <button class="btn btn-jit" id="benchBtn" disabled><svg><use href="#i-gauge"/></svg>ベンチ実行</button>
+          <button class="btn" id="benchSkip" style="display:none"><svg><use href="#i-stop"/></svg>スキップ</button>
+          <button class="btn" id="reportBtn" disabled><svg><use href="#i-download"/></svg>レポート</button>
+        </div>
+      </div>
+      <div class="bench-status" id="benchStatus">未計測 — 「ベンチ実行」で実測します</div>
+      <div class="progress"><i id="benchProgress"></i></div>
+      <div class="chart" id="vmChart">
+        <div class="brow" style="--bc:#5CB1D6"><span class="br-label"><i></i><span>Scratch互換</span></span><div class="br-track"><div class="br-fill" id="barCompat"></div></div><span class="br-val" id="valCompat">未計測</span></div>
+        <div class="brow" style="--bc:#FFBF00"><span class="br-label"><i></i><span>ターボ+解釈</span></span><div class="br-track"><div class="br-fill" id="barInterp"></div></div><span class="br-val" id="valInterp">未計測</span></div>
+        <div class="brow" style="--bc:#8CFF3D"><span class="br-label"><i></i><span>ターボ+JIT</span></span><div class="br-track"><div class="br-fill" id="barJit"></div></div><span class="br-val" id="valJit">未計測</span></div>
+      </div>
+      <div class="sub-head"><svg style="width:13px;height:13px"><use href="#i-chip"/></svg>WASM CRC32 アクセラレータ</div>
+      <div class="chart">
+        <div class="brow" style="--bc:#9966FF"><span class="br-label"><i></i><span>JS 実装</span></span><div class="br-track"><div class="br-fill" id="barJs"></div></div><span class="br-val" id="valJs">未計測</span></div>
+        <div class="brow" style="--bc:#FF3D9E"><span class="br-label"><i></i><span>WebAssembly</span></span><div class="br-track"><div class="br-fill" id="barWasm"></div></div><span class="br-val" id="valWasm">未計測</span></div>
+      </div>
+      <div class="bench-note" id="benchNote"><b>高速化の内訳:</b> ① TurboWarp <b>JIT コンパイラ</b>（ブロックを JS へ直接コンパイル／解釈実行の数十倍） ② ターボ＋ワープタイマー ③ Scratch 制限解除 ④ 内部 480×360 描画 ⑤ UI 合成負荷の削減（backdrop-filter / blur / blend を全廃） ⑥ <b>WASM CRC32</b> による sb3 検査の高速化。</div>
+    </section>
+
     <div class="lower-grid">
-      <section class="panel reveal" style="--pa:#4C97FF;--pb:#5CB1D6;--d:.15s">
-        <div class="panel-head">
-          <div><div class="panel-title">スプライト</div><div class="panel-sub">目アイコンで表示 / 非表示を切替</div></div>
-          <div class="grow"></div><span class="count-badge" id="spriteCount">0</span>
-        </div>
-        <div class="sprite-grid" id="spriteGrid"><div class="empty-note">プロジェクトを読み込むと<br>スプライト一覧が表示されます</div></div>
+      <section class="panel reveal" style="--pa:#4C97FF;--pb:#5CB1D6;--d:.18s">
+        <div class="panel-head"><div><div class="panel-title">スプライト</div><div class="panel-sub">目アイコンで表示切替</div></div><div class="grow"></div><span class="count-badge" id="spriteCount">0</span></div>
+        <div class="sprite-grid" id="spriteGrid"><div class="empty-note">読み込み後に一覧が表示されます</div></div>
       </section>
-      <section class="panel reveal" style="--pa:#59C059;--pb:#5CB1D6;--d:.22s">
-        <div class="panel-head">
-          <div><div class="panel-title">実行ログ</div><div class="panel-sub">エンジンとプロジェクトのイベント</div></div>
-          <div class="grow"></div>
-          <button class="btn icon-btn" id="logClear" style="width:34px;height:34px" aria-label="ログを消去" title="ログを消去"><svg style="width:15px;height:15px"><use href="#i-trash"/></svg></button>
-        </div>
+      <section class="panel reveal" style="--pa:#FF3D9E;--pb:#9966FF;--d:.22s">
+        <div class="panel-head"><div><div class="panel-title">sb3 検査</div><div class="panel-sub">ZIP 展開 + CRC32 整合性検証（WASM 優先）</div></div><div class="grow"></div><span class="count-badge" id="inspEngine">—</span></div>
+        <div class="insp-summary" id="inspSummary"><span class="ins-chip">ファイル未読込</span></div>
+        <div class="progress" style="margin-bottom:9px"><i id="inspBar"></i></div>
+        <div class="insp-list" id="inspList"><div class="empty-note">.sb3 を読み込むと全アセットを検証します</div></div>
+      </section>
+      <section class="panel reveal span-2" style="--pa:#59C059;--pb:#5CB1D6;--d:.26s">
+        <div class="panel-head"><div><div class="panel-title">実行ログ</div><div class="panel-sub">エンジン・JIT・WASM・プロジェクトのイベント</div></div><div class="grow"></div>
+          <button class="btn icon-btn" id="logClear" style="width:34px;height:34px" aria-label="ログ消去"><svg style="width:15px;height:15px"><use href="#i-trash"/></svg></button></div>
         <div class="log-body" id="logBody"></div>
       </section>
     </div>
   </section>
 
   <aside class="sidebar">
-    <section class="panel reveal" style="--pa:#FF8C1A;--pb:#FF6680;--d:.1s">
-      <div class="panel-head"><div><div class="panel-title">プロジェクト</div><div class="panel-sub">完全ローカル再生 — ファイルは送信されません</div></div></div>
-      <div class="dropzone" data-act="pick-file" role="button" tabindex="0" aria-label="sb3 ファイルを選択">
+    <section class="panel reveal" style="--pa:#FF8C1A;--pb:#FF3D9E;--d:.08s">
+      <div class="panel-head"><div><div class="panel-title">プロジェクト</div><div class="panel-sub">完全ローカル — ファイルは送信されません</div></div></div>
+      <div class="dropzone" data-act="pick-file" role="button" tabindex="0" aria-label="sb3 を選択">
         <div class="dz-blocks" aria-hidden="true">
-          <svg viewBox="0 0 120 46" style="width:96px"><use href="#puzzle" fill="#4C97FF"/></svg>
-          <svg viewBox="0 0 120 46" style="width:96px"><use href="#puzzle" fill="#9966FF"/></svg>
-          <svg viewBox="0 0 120 46" style="width:96px"><use href="#puzzle" fill="#FFBF00"/></svg>
+          <svg viewBox="0 0 120 46" style="width:92px"><use href="#puzzle" fill="#4C97FF"/></svg>
+          <svg viewBox="0 0 120 46" style="width:92px"><use href="#puzzle" fill="#9966FF"/></svg>
+          <svg viewBox="0 0 120 46" style="width:92px"><use href="#puzzle" fill="#FFBF00"/></svg>
         </div>
         <div class="dz-main">ここに .sb3 をドロップ</div>
-        <div class="dz-sub">またはクリックしてファイルを選択<br>.sb3 / .sb2 対応</div>
+        <div class="dz-sub">クリックして選択 / .sb3 ・ .sb2</div>
       </div>
       <div class="file-meta"><svg style="width:13px;height:13px;flex:none;color:var(--vars)"><use href="#i-download"/></svg><span class="fname" id="fileName">未読込</span></div>
       <div class="upload-btns">
-        <button class="btn" data-act="pick-file"><svg><use href="#i-upload"/></svg>ファイル選択</button>
-        <button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモで試す</button>
+        <button class="btn" data-act="pick-file"><svg><use href="#i-upload"/></svg>選択</button>
+        <button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモ</button>
       </div>
     </section>
 
-    <section class="panel reveal" style="--pa:#FFBF00;--pb:#FF6680;--d:.14s">
-      <div class="panel-head">
-        <div><div class="panel-title">⚡ パフォーマンス</div><div class="panel-sub">TurboWarp VM の高速化オプションを直接制御</div></div>
-        <div class="grow"></div><span class="preset-badge" id="presetBadge">高速</span>
-      </div>
+    <section class="panel reveal" style="--pa:#8CFF3D;--pb:#FFBF00;--d:.14s">
+      <div class="panel-head"><div><div class="panel-title">⚡ パフォーマンス</div><div class="panel-sub">全項目が即時反映されます</div></div><div class="grow"></div><span class="preset-badge" id="presetBadge">高速</span></div>
       <div class="ctl-list">
         <div class="ctl-row" style="--ac:var(--events)">
           <span class="ctl-ico"><svg><use href="#i-gauge"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">プリセット</span><div class="ctl-desc">互換=Scratch相当 / 最速=制限全解除</div></span>
-          <select id="selPreset" aria-label="パフォーマンスプリセット">
-            <option value="compat">互換</option>
-            <option value="fast" selected>高速</option>
-            <option value="max">最速</option>
-            <option value="custom">カスタム</option>
-          </select>
+          <span class="ctl-label"><span class="ctl-name">プリセット</span><div class="ctl-desc">互換 / 高速 / 最速</div></span>
+          <select id="selPreset" aria-label="プリセット"><option value="compat">互換</option><option value="fast">高速</option><option value="max">最速</option><option value="custom">カスタム</option></select>
+        </div>
+        <div class="ctl-row hero" style="--ac:var(--jit)">
+          <span class="ctl-ico"><svg><use href="#i-code"/></svg></span>
+          <span class="ctl-label"><span class="ctl-name">JIT コンパイラ</span><div class="ctl-desc">ブロックを JS にコンパイル（最大の高速化）</div></span>
+          <button class="switch" id="swJit" role="switch" aria-checked="true" aria-label="JIT コンパイラ"><span class="knob"></span></button>
         </div>
         <div class="ctl-row" style="--ac:var(--events)">
           <span class="ctl-ico"><svg><use href="#i-bolt"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">ターボモード</span><div class="ctl-desc">ループのフレーム待ちを撤廃（桁違いに速い）</div></span>
+          <span class="ctl-label"><span class="ctl-name">ターボモード</span><div class="ctl-desc">ループのフレーム待ちを撤廃</div></span>
           <button class="switch" id="swTurbo" role="switch" aria-checked="true" aria-label="ターボモード"><span class="knob"></span></button>
-        </div>
-        <div class="ctl-row" style="--ac:var(--motion)">
-          <span class="ctl-ico"><svg><use href="#i-gauge"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">フレームレート</span><div class="ctl-desc">1〜250 fps（TurboWarp と同じ上限）</div></span>
-          <input type="range" id="rngFps" min="1" max="250" step="1" value="60" aria-label="フレームレート">
-          <span class="range-val" id="fpsVal">60</span>
         </div>
         <div class="ctl-row" style="--ac:var(--control)">
           <span class="ctl-ico"><svg><use href="#i-timer"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">ワープタイマー</span><div class="ctl-desc">「再描画なし」ブロックを長時間実行（本家方式）</div></span>
+          <span class="ctl-label"><span class="ctl-name">ワープタイマー</span><div class="ctl-desc">「再描画なしで実行」を長時間許可</div></span>
           <button class="switch" id="swWarp" role="switch" aria-checked="true" aria-label="ワープタイマー"><span class="knob"></span></button>
+        </div>
+        <div class="ctl-row" style="--ac:var(--motion)">
+          <span class="ctl-ico"><svg><use href="#i-gauge"/></svg></span>
+          <span class="ctl-label"><span class="ctl-name">描画FPS上限</span><div class="ctl-desc">1〜250（実測は Render FPS）</div></span>
+          <input type="range" id="rngFps" min="1" max="250" step="1" value="60" aria-label="描画FPS上限">
+          <span class="range-val" id="fpsVal">60</span>
         </div>
         <div class="ctl-row" style="--ac:var(--danger)">
           <span class="ctl-ico"><svg><use href="#i-fence"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">Scratch 制限を解除</span><div class="ctl-desc">フェンス / 各種上限チェックをスキップ</div></span>
-          <button class="switch" id="swLimits" role="switch" aria-checked="true" aria-label="Scratch制限を解除"><span class="knob"></span></button>
+          <span class="ctl-label"><span class="ctl-name">Scratch 制限解除</span><div class="ctl-desc">フェンス / 各種上限をスキップ</div></span>
+          <button class="switch" id="swLimits" role="switch" aria-checked="true" aria-label="Scratch制限解除"><span class="knob"></span></button>
         </div>
         <div class="ctl-row" style="--ac:var(--ops)">
           <span class="ctl-ico"><svg><use href="#i-clone"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">クローン上限</span><div class="ctl-desc">∞ は自己責任で（フリーズ注意）</div></span>
-          <select id="selClones" aria-label="クローン上限">
-            <option value="300">300</option>
-            <option value="1000" selected>1000</option>
-            <option value="10000">10000</option>
-            <option value="0">∞</option>
-          </select>
+          <span class="ctl-label"><span class="ctl-name">クローン上限</span><div class="ctl-desc">∞ はフリーズ注意</div></span>
+          <select id="selClones" aria-label="クローン上限"><option value="300">300</option><option value="1000">1000</option><option value="10000">10000</option><option value="0">∞</option></select>
         </div>
         <div class="ctl-row" style="--ac:var(--looks)">
           <span class="ctl-ico"><svg><use href="#i-wave"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">補間描画</span><div class="ctl-desc">低FPSでも移動をなめらかに（本家と同じ）</div></span>
+          <span class="ctl-label"><span class="ctl-name">補間描画</span><div class="ctl-desc">OFF で僅かに高速</div></span>
           <button class="switch" id="swInterp" role="switch" aria-checked="true" aria-label="補間描画"><span class="knob"></span></button>
         </div>
         <div class="ctl-row" style="--ac:var(--sensing)">
           <span class="ctl-ico"><svg><use href="#i-sparkle"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">高画質レンダリング</span><div class="ctl-desc">OFF=内部480×360描画で高速（推奨）</div></span>
-          <button class="switch" id="swHq" role="switch" aria-checked="false" aria-label="高画質レンダリング"><span class="knob"></span></button>
+          <span class="ctl-label"><span class="ctl-name">高画質レンダ</span><div class="ctl-desc">OFF = 内部 480×360（推奨）</div></span>
+          <button class="switch" id="swHq" role="switch" aria-checked="false" aria-label="高画質レンダ"><span class="knob"></span></button>
+        </div>
+        <div class="ctl-row" style="--ac:var(--sound)">
+          <span class="ctl-ico"><svg><use href="#i-palette"/></svg></span>
+          <span class="ctl-label"><span class="ctl-name">UI 演出</span><div class="ctl-desc">GPU 合成負荷を削減</div></span>
+          <select id="selDecor" aria-label="UI演出"><option value="full">フル</option><option value="auto">実行中は停止</option><option value="off">完全オフ</option></select>
         </div>
       </div>
-      <button class="btn btn-primary bench-btn" id="benchBtn" disabled><svg><use href="#i-gauge"/></svg>速度ベンチマーク（約2秒）</button>
-      <div class="bench-info" id="benchInfo">現在の設定で演算速度を計測します</div>
     </section>
 
-    <section class="panel reveal" style="--pa:#4C97FF;--pb:#9966FF;--d:.18s">
-      <div class="panel-head"><div><div class="panel-title">ランタイム設定</div><div class="panel-sub">変更は即座に反映されます</div></div></div>
+    <section class="panel reveal" style="--pa:#4C97FF;--pb:#9966FF;--d:.2s">
+      <div class="panel-head"><div><div class="panel-title">ランタイム設定</div><div class="panel-sub">音・表示・ユーザー</div></div></div>
       <div class="ctl-list">
         <div class="ctl-row" style="--ac:var(--sound)">
           <span class="ctl-ico"><svg><use href="#i-volume"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">音量</span><div class="ctl-desc">プロジェクト音声のマスター音量</div></span>
-          <input type="range" id="rngVol" min="0" max="100" step="1" value="80" aria-label="音量">
-          <span class="range-val" id="volVal">80</span>
+          <span class="ctl-label"><span class="ctl-name">音量</span><div class="ctl-desc">マスター音量</div></span>
+          <input type="range" id="rngVol" min="0" max="100" step="1" value="80" aria-label="音量"><span class="range-val" id="volVal">80</span>
         </div>
         <div class="ctl-row" style="--ac:var(--control)">
           <span class="ctl-ico"><svg><use href="#i-frame"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">表示モード</span><div class="ctl-desc">全画面時のフィット方法</div></span>
-          <select id="selResize" aria-label="表示モード">
-            <option value="preserve-ratio">レターボックス</option>
-            <option value="stretch">引き伸ばし</option>
-          </select>
+          <span class="ctl-label"><span class="ctl-name">表示モード</span><div class="ctl-desc">全画面時のフィット</div></span>
+          <select id="selResize" aria-label="表示モード"><option value="preserve-ratio">レターボックス</option><option value="stretch">引き伸ばし</option></select>
         </div>
         <div class="ctl-row" style="--ac:var(--danger)">
           <span class="ctl-ico"><svg><use href="#i-palette"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">ステージテーマ</span><div class="ctl-desc">ベゼルのカラー</div></span>
-          <select id="selTheme" aria-label="ステージテーマ">
-            <option value="midnight">ミッドナイト</option>
-            <option value="sunset">サンセット</option>
-            <option value="acid">アシッド</option>
-            <option value="candy">キャンディ</option>
-          </select>
+          <span class="ctl-label"><span class="ctl-name">テーマ</span><div class="ctl-desc">ベゼルのカラー</div></span>
+          <select id="selTheme" aria-label="テーマ"><option value="midnight">ミッドナイト</option><option value="sunset">サンセット</option><option value="acid">アシッド</option><option value="candy">キャンディ</option></select>
         </div>
         <div class="ctl-row" style="--ac:var(--ops)">
           <span class="ctl-ico"><svg><use href="#i-user"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">ユーザー名</span><div class="ctl-desc">「ユーザー名」ブロックの値</div></span>
+          <span class="ctl-label"><span class="ctl-name">ユーザー名</span><div class="ctl-desc">「ユーザー名」ブロック</div></span>
           <input class="txt-input" id="inpUser" type="text" maxlength="20" spellcheck="false" aria-label="ユーザー名">
         </div>
         <div class="ctl-row" style="--ac:var(--motion)">
           <span class="ctl-ico"><svg><use href="#i-autoplay"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">自動実行</span><div class="ctl-desc">読込後にグリーンフラッグを自動送信</div></span>
+          <span class="ctl-label"><span class="ctl-name">自動実行</span><div class="ctl-desc">読込後に旗を自動送信</div></span>
           <button class="switch" id="swAutoplay" role="switch" aria-checked="true" aria-label="自動実行"><span class="knob"></span></button>
         </div>
         <div class="ctl-row" style="--ac:var(--warn)">
           <span class="ctl-ico"><svg><use href="#puzzle"/></svg></span>
-          <span class="ctl-label"><span class="ctl-name">カスタム拡張を許可</span><div class="ctl-desc">非公式拡張JSの読込（サンドボックス）</div></span>
-          <button class="switch" id="swExt" role="switch" aria-checked="true" aria-label="カスタム拡張を許可"><span class="knob"></span></button>
+          <span class="ctl-label"><span class="ctl-name">カスタム拡張</span><div class="ctl-desc">非公式 JS をサンドボックスで許可</div></span>
+          <button class="switch" id="swExt" role="switch" aria-checked="true" aria-label="カスタム拡張"><span class="knob"></span></button>
         </div>
       </div>
       <div class="ctl-foot">
         <button class="btn" id="resetBtn"><svg><use href="#i-reset"/></svg>リセット</button>
         <button class="btn" id="shuffleBtn"><svg><use href="#i-shuffle"/></svg>シャッフル</button>
-        <span class="saved-chip"><svg><use href="#i-check"/></svg>自動保存</span>
       </div>
     </section>
 
     <section class="panel reveal" style="--pa:#FF8C1A;--pb:#FFBF00;--d:.26s">
-      <div class="panel-head"><div><div class="panel-title">変数ウォッチ</div><div class="panel-sub">値は直接編集できます（ライブ同期）</div></div></div>
+      <div class="panel-head"><div><div class="panel-title">変数ウォッチ</div><div class="panel-sub">直接編集できます（ライブ同期）</div></div></div>
       <div class="var-list" id="varList"><div class="empty-note">変数はまだありません</div></div>
     </section>
   </aside>
 </main>
 
 <footer class="reveal" style="--d:.3s">
-  <div class="foot-dots" aria-hidden="true">
-    <span style="background:#4C97FF"></span><span style="background:#9966FF"></span><span style="background:#CF63CF"></span><span style="background:#FFBF00"></span><span style="background:#FFAB19"></span><span style="background:#5CB1D6"></span><span style="background:#59C059"></span><span style="background:#FF8C1A"></span>
-  </div>
-  <b>高速化のポイント:</b> ターボモード（ループのフレーム待ち撤廃）＋ ワープタイマー（「再描画なしで実行」を本家と同じ長時間実行）＋ Scratch 制限解除 ＋ 最大250fps。これで TurboWarp 本家と同等の実行速度になります。<br>
-  <b>マウス補正:</b> ポインタ座標をキャンバスの実矩形から毎イベント再計算して VM に渡すため、レターボックス・全画面・カスタムステージサイズでもズレません。<br>
-  <b>Scratch</b> は Scratch Foundation のプロジェクトです。再生エンジンは <b>TurboWarp scaffolding</b>（TurboWarp 版 scratch-vm / scratch-render）。ファイルは端末内でのみ処理されます。
+  <div class="foot-dots" aria-hidden="true"><span style="background:#4C97FF"></span><span style="background:#9966FF"></span><span style="background:#CF63CF"></span><span style="background:#FFBF00"></span><span style="background:#FFAB19"></span><span style="background:#5CB1D6"></span><span style="background:#8CFF3D"></span><span style="background:#FF3D9E"></span></div>
+  <b>JIT:</b> TurboWarp 版 scratch-vm のコンパイラを <code>setCompilerOptions({enabled:true,warpTimer:true})</code> で有効化。利用可否は実行時に検出し、無効な場合は正直に表示します。<br>
+  <b>WASM:</b> CRC32 カーネルを手アセンブルした WebAssembly で実装し、起動時に既知ベクトル（"123456789" → 0xCBF43926）で自己検証。失敗時は JS 実装へ自動フォールバックします。<br>
+  <b>Scratch</b> は Scratch Foundation のプロジェクトです。再生エンジンは <b>TurboWarp scaffolding</b>。アップロードされたファイルは端末内でのみ処理されます。
 </footer>
 
-<div class="drop-scrim" id="dropScrim" aria-hidden="true">
-  <div class="drop-box">
-    <svg><use href="#i-upload"/></svg>
-    <h2>.sb3 をドロップして読み込み</h2>
-    <p>離すとすぐに解析して再生を開始します</p>
-  </div>
-</div>
-
+<div class="drop-scrim" id="dropScrim" aria-hidden="true"><div class="drop-box"><svg><use href="#i-upload"/></svg><h2>.sb3 をドロップ</h2><p>離すと解析・検証して再生します</p></div></div>
 <div class="toasts" id="toasts"></div>
 <input type="file" id="fileInput" accept=".sb3,.sb2" hidden>
-<noscript><div style="padding:30px;text-align:center;font-weight:700">このプレイヤーには JavaScript が必要です。</div></noscript>
+<noscript><div style="padding:30px;text-align:center;font-weight:700">JavaScript が必要です。</div></noscript>
 
 <script>
 "use strict";
-/* ============================================================
-   Scratch Mod Player v2
-   ・高速化: ターボ / ワープタイマー / 制限解除 / 250fps / HQオフ
-   ・マウス補正: canvas 実矩形から座標を再計算して VM へ post
-   ============================================================ */
-const $ = id => document.getElementById(id);
-const safe = fn => { try { return fn(); } catch(e){ console.warn(e); return undefined; } };
-const clamp = (v,a,b)=>Math.min(b,Math.max(a,v));
-const sleep = ms => new Promise(r=>setTimeout(r,ms));
-const fmtBytes = n => n<1024 ? n+" B" : n<1048576 ? (n/1024).toFixed(1)+" KB" : (n/1048576).toFixed(2)+" MB";
-const fmtRate = n => (n>=1e6 ? (n/1e6).toFixed(2)+"M" : n>=1e3 ? (n/1e3).toFixed(1)+"k" : String(Math.round(n)))+" 反復/s";
-const nowStr = () => new Date().toTimeString().slice(0,8);
-let uidc=0; const uid = () => "b"+(++uidc).toString(36)+Math.random().toString(36).slice(2,7);
+const $=id=>document.getElementById(id);
+const safe=f=>{try{return f()}catch(e){console.warn(e);return undefined}};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const yieldUI=()=>new Promise(r=>setTimeout(r,0));
+const fmtBytes=n=>n<1024?n+" B":n<1048576?(n/1024).toFixed(1)+" KB":(n/1048576).toFixed(2)+" MB";
+const fmtRate=n=>(n>=1e6?(n/1e6).toFixed(2)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":String(Math.round(n)))+"/s";
+const nowStr=()=>new Date().toTimeString().slice(0,8);
+let uidc=0; const uid=()=>"b"+(++uidc).toString(36)+Math.random().toString(36).slice(2,7);
 
-/* ---------- 設定（v2 キー: 旧低速設定は引き継がない） ---------- */
-const PRESETS = {
-  compat:{ turbo:false, fps:30,  interp:false, warpTimer:false, limitsOff:false, maxClones:300,  hq:false },
-  fast:  { turbo:true,  fps:60,  interp:true,  warpTimer:true,  limitsOff:true,  maxClones:1000, hq:false },
-  max:   { turbo:true,  fps:120, interp:true,  warpTimer:true,  limitsOff:true,  maxClones:0,    hq:false }
+/* ---------------- settings ---------------- */
+const PRESETS={
+  compat:{jit:false,turbo:false,fps:30,interp:false,warpTimer:false,limitsOff:false,maxClones:300,hq:false,decor:"full"},
+  fast:{jit:true,turbo:true,fps:60,interp:true,warpTimer:true,limitsOff:true,maxClones:1000,hq:false,decor:"auto"},
+  max:{jit:true,turbo:true,fps:250,interp:false,warpTimer:true,limitsOff:true,maxClones:0,hq:false,decor:"off"}
 };
-const PERF_KEYS = Object.keys(PRESETS.fast);
-const PRESET_LABEL = {compat:"互換",fast:"高速",max:"最速",custom:"カスタム"};
-const DEFAULTS = { ...PRESETS.fast, preset:"fast", volume:80, resize:"preserve-ratio", theme:"midnight",
-  username:"プレイヤー"+Math.floor(100+Math.random()*900), autoplay:true, allowExt:true, muted:false };
-let settings = {...DEFAULTS};
-safe(()=>{ const s=JSON.parse(localStorage.getItem("smp.settings.v2")||"{}"); settings={...DEFAULTS,...s}; });
-const saveSettings = ()=> safe(()=>localStorage.setItem("smp.settings.v2",JSON.stringify(settings)));
-function detectPreset(){
-  for(const [name,p] of Object.entries(PRESETS))
-    if(PERF_KEYS.every(k=>settings[k]===p[k])) return name;
-  return "custom";
-}
+const PERF_KEYS=Object.keys(PRESETS.fast);
+const PRESET_LABEL={compat:"互換",fast:"高速",max:"最速",custom:"カスタム"};
+const DEFAULTS={...PRESETS.fast,preset:"fast",volume:80,resize:"preserve-ratio",theme:"midnight",
+  username:"プレイヤー"+Math.floor(100+Math.random()*900),autoplay:true,allowExt:true,muted:false};
+let settings={...DEFAULTS};
+safe(()=>{settings={...DEFAULTS,...JSON.parse(localStorage.getItem("smp.settings.v3")||"{}")}});
+const saveSettings=()=>safe(()=>localStorage.setItem("smp.settings.v3",JSON.stringify(settings)));
+const detectPreset=()=>{for(const[n,p]of Object.entries(PRESETS))if(PERF_KEYS.every(k=>settings[k]===p[k]))return n;return "custom"};
 
-/* ---------- 状態 ---------- */
-let sc=null, engineReady=false, booting=false, polling=false, benchRunning=false;
-let currentProject=null, pendingProject=null;
-let running=false, paused=false, pauseSupported=false;
-let spriteRefs=[], varRefs=[], thumbCache=new Map();
-let stepCounter=0, lastStepCount=0, stepsEMA=0, lastTickT=0;
-let lastBench=null;
-safe(()=>{ lastBench=JSON.parse(localStorage.getItem("smp.bench.v1")||"null"); });
+/* ---------------- state ---------------- */
+let sc=null,engineReady=false,booting=false,polling=false;
+let currentProject=null,pendingProject=null,perfOverride=null;
+let running=false,paused=false,pauseSupported=false,jitSupported=null;
+let spriteRefs=[],varRefs=[],thumbCache=new Map();
+let stepCount=0,stepMs=0,drawCount=0,lastStep=0,lastStepMs=0,lastDraw=0,lastT=0;
+let fpsHist=new Array(120).fill(0),benchRunning=false,benchAbort=false,lastReport=null;
+safe(()=>{lastReport=JSON.parse(localStorage.getItem("smp.report.v3")||"null")});
 
-/* ---------- ログ / トースト ---------- */
+/* ---------------- log / toast ---------------- */
 const logBody=$("logBody");
 function log(kind,msg){
-  const nearBottom = logBody.scrollTop+logBody.clientHeight >= logBody.scrollHeight-48;
-  const line=document.createElement("div"); line.className="log-line";
-  const t=document.createElement("span"); t.className="log-time"; t.textContent=nowStr();
-  const tag=document.createElement("span"); tag.className="log-tag "+kind;
-  tag.textContent={info:"INFO",ok:"OK",warn:"WARN",err:"ERR",vm:"VM"}[kind]||"INFO";
-  const m=document.createElement("span"); m.className="log-msg"; m.textContent=msg;
-  line.append(t,tag,m); logBody.appendChild(line);
-  while(logBody.children.length>200) logBody.firstChild.remove();
-  if(nearBottom) logBody.scrollTop=logBody.scrollHeight;
+  const near=logBody.scrollTop+logBody.clientHeight>=logBody.scrollHeight-40;
+  const l=document.createElement("div");l.className="log-line";
+  const t=document.createElement("span");t.className="log-time";t.textContent=nowStr();
+  const g=document.createElement("span");g.className="log-tag "+kind;
+  g.textContent={info:"INFO",ok:"OK",warn:"WARN",err:"ERR",vm:"VM",wasm:"WASM"}[kind]||"INFO";
+  const m=document.createElement("span");m.className="log-msg";m.textContent=msg;
+  l.append(t,g,m);logBody.appendChild(l);
+  while(logBody.children.length>240)logBody.firstChild.remove();
+  if(near)logBody.scrollTop=logBody.scrollHeight;
 }
-$("logClear").addEventListener("click",()=>{ logBody.innerHTML=""; log("info","ログを消去しました"); uiBlip("tick"); });
-const TOAST_C={ok:"#59C059",warn:"#FFBF00",err:"#FF6680",info:"#5CB1D6"};
+$("logClear").addEventListener("click",()=>{logBody.innerHTML="";log("info","ログを消去しました");uiBlip("tick")});
+const TC={ok:"#59C059",warn:"#FFBF00",err:"#FF6680",info:"#5CB1D6"};
 function toast(kind,msg){
-  const box=$("toasts");
-  const el=document.createElement("div"); el.className="toast"; el.style.setProperty("--tc",TOAST_C[kind]||TOAST_C.info);
-  const dot=document.createElement("span"); dot.className="t-dot";
-  const tx=document.createElement("span"); tx.textContent=msg;
-  el.append(dot,tx); box.appendChild(el);
-  const kill=()=>{ el.classList.add("out"); setTimeout(()=>el.remove(),320); };
-  el.addEventListener("click",kill); setTimeout(kill,4600);
-  while(box.children.length>5) box.firstChild.remove();
+  const box=$("toasts"),el=document.createElement("div");
+  el.className="toast";el.style.setProperty("--tc",TC[kind]||TC.info);
+  const d=document.createElement("span");d.className="t-dot";
+  const s=document.createElement("span");s.textContent=msg;
+  el.append(d,s);box.appendChild(el);
+  const kill=()=>{el.classList.add("out");setTimeout(()=>el.remove(),320)};
+  el.addEventListener("click",kill);setTimeout(kill,4600);
+  while(box.children.length>4)box.firstChild.remove();
 }
 
-/* ---------- UI サウンド ---------- */
+/* ---------------- ui sound ---------------- */
 let uiCtx=null;
 function uiBlip(type){
-  if(settings.muted) return;
+  if(settings.muted)return;
   safe(()=>{
-    uiCtx = uiCtx || new (window.AudioContext||window.webkitAudioContext)();
-    if(uiCtx.state==="suspended") uiCtx.resume();
+    uiCtx=uiCtx||new(window.AudioContext||window.webkitAudioContext)();
+    if(uiCtx.state==="suspended")uiCtx.resume();
     const t=uiCtx.currentTime;
-    const play=(f0,f1,dur,vol,wave)=>{
-      const o=uiCtx.createOscillator(), g=uiCtx.createGain();
-      o.type=wave||"sine"; o.frequency.setValueAtTime(f0,t); o.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+dur);
-      g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.012); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-      o.connect(g).connect(uiCtx.destination); o.start(t); o.stop(t+dur+0.02);
-    };
-    if(type==="flag"){ play(523,784,0.14,0.06,"triangle"); play(784,1046,0.16,0.04,"sine"); }
-    else if(type==="stop"){ play(220,90,0.2,0.06,"sawtooth"); }
-    else if(type==="success"){ play(660,990,0.16,0.05,"triangle"); }
-    else if(type==="error"){ play(200,120,0.25,0.06,"square"); }
-    else { play(1300,900,0.05,0.03,"square"); }
+    const p=(f0,f1,d,v,w)=>{const o=uiCtx.createOscillator(),g=uiCtx.createGain();
+      o.type=w||"sine";o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(30,f1),t+d);
+      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+      o.connect(g).connect(uiCtx.destination);o.start(t);o.stop(t+d+.02)};
+    if(type==="flag"){p(523,784,.14,.06,"triangle");p(784,1046,.16,.04)}
+    else if(type==="stop")p(220,90,.2,.06,"sawtooth");
+    else if(type==="success"){p(660,990,.16,.05,"triangle");p(990,1320,.2,.03)}
+    else if(type==="error")p(200,120,.25,.06,"square");
+    else p(1300,900,.05,.03,"square");
   });
 }
-function resumeAudio(){
-  safe(()=>{ if(uiCtx&&uiCtx.state==="suspended") uiCtx.resume(); });
-  safe(()=>{ const ac=sc.vm.runtime.audioEngine.audioContext; if(ac&&ac.state==="suspended") ac.resume(); });
-}
+function resumeAudio(){safe(()=>{if(uiCtx&&uiCtx.state==="suspended")uiCtx.resume()});
+  safe(()=>{const a=sc.vm.runtime.audioEngine.audioContext;if(a&&a.state==="suspended")a.resume()})}
 window.addEventListener("pointerdown",resumeAudio,{passive:true});
 window.addEventListener("keydown",resumeAudio);
 
 /* ============================================================
-   sb3 ジェネレータ（ZIPストア + ブロックJSON + SVG + WAV）
+   WASM CRC32 accelerator (hand-assembled, self-verified)
    ============================================================ */
-const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();
-function crc32(d){let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=CRC_TABLE[(c^d[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
-function zipStore(files){
-  const enc=new TextEncoder(), parts=[], central=[]; let offset=0;
-  for(const f of files){
-    const name=enc.encode(f.name), data=f.data, crc=crc32(data);
-    const lh=new DataView(new ArrayBuffer(30));
-    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0,true); lh.setUint16(8,0,true);
-    lh.setUint16(10,0,true); lh.setUint16(12,0x21,true);
-    lh.setUint32(14,crc,true); lh.setUint32(18,data.length,true); lh.setUint32(22,data.length,true);
-    lh.setUint16(26,name.length,true); lh.setUint16(28,0,true);
-    parts.push(new Uint8Array(lh.buffer),name,data);
-    const ch=new DataView(new ArrayBuffer(46));
-    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true);
-    ch.setUint16(8,0,true); ch.setUint16(10,0,true); ch.setUint16(12,0,true); ch.setUint16(14,0x21,true);
-    ch.setUint32(16,crc,true); ch.setUint32(20,data.length,true); ch.setUint32(24,data.length,true);
-    ch.setUint16(28,name.length,true); ch.setUint32(42,offset,true);
-    central.push(new Uint8Array(ch.buffer),name);
-    offset+=30+name.length+data.length;
+const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xEDB88320^(c>>>1)):(c>>>1);t[n]=c>>>0}return t})();
+function crcJsChunk(u8,seed){let c=seed|0;for(let i=0;i<u8.length;i++)c=CRC_TABLE[(c^u8[i])&0xFF]^(c>>>8);return c|0}
+const crcJs=u8=>(crcJsChunk(u8,-1)^-1)>>>0;
+const WASM_BYTES=new Uint8Array([
+  0x00,0x61,0x73,0x6D,0x01,0x00,0x00,0x00,
+  0x01,0x08,0x01,0x60,0x03,0x7F,0x7F,0x7F,0x01,0x7F,
+  0x03,0x02,0x01,0x00,
+  0x05,0x03,0x01,0x00,0x11,
+  0x07,0x0F,0x02,0x03,0x6D,0x65,0x6D,0x02,0x00,0x05,0x63,0x72,0x63,0x33,0x32,0x00,0x00,
+  0x0A,0x43,0x01,0x41,
+  0x01,0x02,0x7F,
+  0x20,0x02,0x21,0x03,
+  0x41,0x00,0x21,0x04,
+  0x02,0x40,
+  0x03,0x40,
+  0x20,0x04,0x20,0x01,0x4F,0x0D,0x01,
+  0x20,0x03,0x41,0x08,0x76,
+  0x20,0x03,0x20,0x00,0x20,0x04,0x6A,0x2D,0x00,0x00,0x73,
+  0x41,0xFF,0x01,0x71,0x41,0x02,0x74,0x28,0x02,0x00,0x73,
+  0x21,0x03,
+  0x20,0x04,0x41,0x01,0x6A,0x21,0x04,
+  0x0C,0x00,
+  0x0B,
+  0x0B,
+  0x20,0x03,
+  0x0B
+]);
+let wasm=null,wasmMem=null,wasmView=null,wasmNote="未初期化";
+const WASM_DATA=1024,CHUNK=4*1024*1024;
+function wasmEnsure(len){
+  const need=WASM_DATA+len,pages=Math.ceil(need/65536),cur=wasmMem.buffer.byteLength/65536;
+  if(pages>cur)wasmMem.grow(pages-cur);
+  wasmView=new Uint8Array(wasmMem.buffer);
+}
+function wasmChunk(u8,seed){wasmEnsure(u8.length);wasmView.set(u8,WASM_DATA);return wasm.crc32(WASM_DATA,u8.length,seed|0)|0}
+async function initWasm(){
+  if(typeof WebAssembly==="undefined"){wasmNote="ブラウザ非対応";return false}
+  try{
+    const {instance}=await WebAssembly.instantiate(WASM_BYTES,{});
+    const ex=instance.exports;
+    wasmMem=ex.mem;
+    const dv=new DataView(wasmMem.buffer);
+    for(let i=0;i<256;i++)dv.setUint32(i*4,CRC_TABLE[i],true);
+    wasm=ex;
+    const vec=new TextEncoder().encode("123456789");
+    const got=(wasmChunk(vec,-1)^-1)>>>0;
+    if(got!==0xCBF43926)throw new Error("既知ベクトル不一致 0x"+got.toString(16));
+    const rnd=new Uint8Array(8192);for(let i=0;i<rnd.length;i++)rnd[i]=(i*97+((i*i)>>3))&0xFF;
+    if(((wasmChunk(rnd,-1)^-1)>>>0)!==crcJs(rnd))throw new Error("JS 実装と不一致");
+    wasmNote="検証済み";
+    log("wasm","CRC32 カーネルを起動・自己検証しました（"+WASM_BYTES.length+" bytes / 既知ベクトル + JS 突合 OK）");
+    return true;
+  }catch(e){
+    wasm=null;wasmNote="無効: "+(e&&e.message||e);
+    log("warn","WASM を使用できません → JS CRC32 にフォールバック（"+wasmNote+"）");
+    return false;
   }
-  let cdSize=0; for(const c of central) cdSize+=c.length;
+}
+async function crcFast(u8,allowYield){
+  if(wasm){let s=-1;for(let o=0;o<u8.length;o+=CHUNK){s=wasmChunk(u8.subarray(o,o+CHUNK),s);if(allowYield&&o+CHUNK<u8.length)await yieldUI()}return (s^-1)>>>0}
+  let s=-1;for(let o=0;o<u8.length;o+=CHUNK){s=crcJsChunk(u8.subarray(o,o+CHUNK),s);if(allowYield&&o+CHUNK<u8.length)await yieldUI()}
+  return (s^-1)>>>0;
+}
+
+/* ============================================================
+   ZIP parse + inflate
+   ============================================================ */
+function parseZip(buf){
+  const u8=new Uint8Array(buf),dv=new DataView(buf);
+  let eocd=-1,stop=Math.max(0,u8.length-66000);
+  for(let i=u8.length-22;i>=stop;i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+  if(eocd<0)throw new Error("ZIP 終端レコードが見つかりません");
+  const count=dv.getUint16(eocd+10,true);let off=dv.getUint32(eocd+16,true);
+  const dec=new TextDecoder(),out=[];
+  for(let i=0;i<count;i++){
+    if(off+46>u8.length||dv.getUint32(off,true)!==0x02014b50)break;
+    const method=dv.getUint16(off+10,true),crc=dv.getUint32(off+16,true);
+    const csize=dv.getUint32(off+20,true),usize=dv.getUint32(off+24,true);
+    const nl=dv.getUint16(off+28,true),el=dv.getUint16(off+30,true),cl=dv.getUint16(off+32,true);
+    const lho=dv.getUint32(off+42,true);
+    const name=dec.decode(u8.subarray(off+46,off+46+nl));
+    let data=new Uint8Array(0);
+    if(lho+30<=u8.length&&dv.getUint32(lho,true)===0x04034b50){
+      const ln=dv.getUint16(lho+26,true),le=dv.getUint16(lho+28,true),st=lho+30+ln+le;
+      if(st+csize<=u8.length)data=u8.subarray(st,st+csize);
+    }
+    out.push({name,method,crc,csize,usize,data});
+    off+=46+nl+el+cl;
+  }
+  return out;
+}
+async function inflateRaw(u8){
+  if(typeof DecompressionStream==="undefined")return null;
+  try{
+    const s=new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }catch(e){return null}
+}
+
+/* ============================================================
+   sb3 generator
+   ============================================================ */
+function zipStore(files){
+  const enc=new TextEncoder(),parts=[],central=[];let offset=0;
+  for(const f of files){
+    const name=enc.encode(f.name),data=f.data,crc=crcJs(data);
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(8,0,true);lh.setUint16(10,0,true);lh.setUint16(12,0x21,true);
+    lh.setUint32(14,crc,true);lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);
+    lh.setUint16(26,name.length,true);parts.push(new Uint8Array(lh.buffer),name,data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(14,0x21,true);
+    ch.setUint32(16,crc,true);ch.setUint32(20,data.length,true);ch.setUint32(24,data.length,true);
+    ch.setUint16(28,name.length,true);ch.setUint32(42,offset,true);
+    central.push(new Uint8Array(ch.buffer),name);offset+=30+name.length+data.length;
+  }
+  let cd=0;for(const c of central)cd+=c.length;
   const eo=new DataView(new ArrayBuffer(22));
-  eo.setUint32(0,0x06054b50,true); eo.setUint16(8,files.length,true); eo.setUint16(10,files.length,true);
-  eo.setUint32(12,cdSize,true); eo.setUint32(16,offset,true);
+  eo.setUint32(0,0x06054b50,true);eo.setUint16(8,files.length,true);eo.setUint16(10,files.length,true);
+  eo.setUint32(12,cd,true);eo.setUint32(16,offset,true);
   const all=[...parts,...central,new Uint8Array(eo.buffer)];
-  let total=0; for(const a of all) total+=a.length;
-  const out=new Uint8Array(total); let p=0; for(const a of all){ out.set(a,p); p+=a.length; }
+  let total=0;for(const a of all)total+=a.length;
+  const out=new Uint8Array(total);let p=0;for(const a of all){out.set(a,p);p+=a.length}
   return out.buffer;
 }
 function makePopWav(){
-  const sr=22050, n=Math.floor(sr*0.16);
-  const bytes=new Uint8Array(44+n*2), dv=new DataView(bytes.buffer);
-  const ws=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i));};
-  ws(0,"RIFF"); dv.setUint32(4,36+n*2,true); ws(8,"WAVE"); ws(12,"fmt ");
-  dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
-  dv.setUint32(24,sr,true); dv.setUint32(28,sr*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true);
-  ws(36,"data"); dv.setUint32(40,n*2,true);
-  let phase=0;
-  for(let i=0;i<n;i++){
-    const t=i/sr, f=880*Math.exp(-t*14)+160; phase+=2*Math.PI*f/sr;
-    const amp=Math.exp(-t*20)*Math.min(1,t*300);
-    dv.setInt16(44+i*2,Math.round(Math.sin(phase)*amp*0.85*32767),true);
-  }
-  return {bytes,rate:sr,samples:n};
+  const sr=22050,n=Math.floor(sr*.16),bytes=new Uint8Array(44+n*2),dv=new DataView(bytes.buffer);
+  const ws=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))};
+  ws(0,"RIFF");dv.setUint32(4,36+n*2,true);ws(8,"WAVE");ws(12,"fmt ");
+  dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,1,true);dv.setUint32(24,sr,true);
+  dv.setUint32(28,sr*2,true);dv.setUint16(32,2,true);dv.setUint16(34,16,true);ws(36,"data");dv.setUint32(40,n*2,true);
+  let ph=0;for(let i=0;i<n;i++){const t=i/sr,f=880*Math.exp(-t*14)+160;ph+=2*Math.PI*f/sr;
+    dv.setInt16(44+i*2,Math.round(Math.sin(ph)*Math.exp(-t*20)*Math.min(1,t*300)*.85*32767),true)}
+  return{bytes,rate:sr,samples:n};
 }
-const N=v=>({t:"n",v}), S=v=>({t:"s",v}), C=v=>({t:"c",v});
+const N=v=>({t:"n",v}),S=v=>({t:"s",v}),C=v=>({t:"c",v});
 const MENU=(op,field,val)=>({t:"menu",op,field,val});
 const B=(op,o={})=>({t:"block",op,...o});
 function compileBlocks(){
   const blocks={};
-  function addBlock(node,parent){
-    const id=uid();
-    const b={opcode:node.op,next:null,parent,inputs:{},fields:{},shadow:false,topLevel:false};
+  function add(node,parent){
+    const id=uid(),b={opcode:node.op,next:null,parent,inputs:{},fields:{},shadow:false,topLevel:false};
     blocks[id]=b;
-    for(const [k,v] of Object.entries(node.in||{})){
-      if(v.t==="block"){ b.inputs[k]=[2,addBlock(v,id)]; }
-      else if(v.t==="menu"){
-        const mid=uid();
-        blocks[mid]={opcode:v.op,next:null,parent:id,inputs:{},fields:{[v.field]:[v.val,null]},shadow:true,topLevel:false};
-        b.inputs[k]=[1,mid];
-      } else {
-        const tm={n:4,s:10,c:9,a:8};
-        b.inputs[k]=[1,[tm[v.t],String(v.v)]];
-      }
+    for(const[k,v]of Object.entries(node.in||{})){
+      if(v.t==="block")b.inputs[k]=[2,add(v,id)];
+      else if(v.t==="menu"){const m=uid();blocks[m]={opcode:v.op,next:null,parent:id,inputs:{},fields:{[v.field]:[v.val,null]},shadow:true,topLevel:false};b.inputs[k]=[1,m]}
+      else b.inputs[k]=[1,[{n:4,s:10,c:9,a:8}[v.t],String(v.v)]];
     }
-    for(const [k,v] of Object.entries(node.f||{})) b.fields[k]=Array.isArray(v)?v:[v,null];
-    for(const [k,seq] of Object.entries(node.sub||{})){
-      if(seq&&seq.length) b.inputs[k]=[2,compileSeq(seq,id)];
-    }
+    for(const[k,v]of Object.entries(node.f||{}))b.fields[k]=Array.isArray(v)?v:[v,null];
+    for(const[k,seq]of Object.entries(node.sub||{}))if(seq&&seq.length)b.inputs[k]=[2,seqOf(seq,id)];
     return id;
   }
-  function compileSeq(nodes,parent){
-    let prev=null,first=null;
-    for(const node of nodes){
-      const id=addBlock(node,prev||parent);
-      if(first===null)first=id;
-      if(prev)blocks[prev].next=id;
-      prev=id;
-    }
-    return first;
-  }
-  function top(nodes,x,y){
-    const first=compileSeq(nodes,null);
-    blocks[first].topLevel=true; blocks[first].x=x; blocks[first].y=y;
-  }
-  return {blocks,top};
+  function seqOf(nodes,parent){let prev=null,first=null;
+    for(const n of nodes){const id=add(n,prev||parent);if(first===null)first=id;if(prev)blocks[prev].next=id;prev=id}
+    return first}
+  function top(nodes,x,y){const f=seqOf(nodes,null);blocks[f].topLevel=true;blocks[f].x=x;blocks[f].y=y}
+  return{blocks,top};
 }
 function generateDemoProject(){
   const enc=new TextEncoder();
-  const ORB_ID="a1b2c3d4e5f60718293a4b5c6d7e8f90";
-  const BG_ID ="b2c3d4e5f60718293a4b5c6d7e8f90a1";
-  const SND_ID="c3d4e5f60718293a4b5c6d7e8f90a1b2";
-  const VAR_ID="v_pensize";
-  const {blocks,top}=compileBlocks();
-  const mouseMenu=()=>MENU("motion_pointtowards_menu","TOWARDS","_mouse_");
-  top([
-    B("event_whenflagclicked"),
-    B("pen_clear"),
-    B("pen_setPenSizeTo",{in:{SIZE:N(6)}}),
-    B("pen_setPenColorToColor",{in:{COLOR:C("#00e5ff")}}),
-    B("motion_gotoxy",{in:{X:N(0),Y:N(0)}}),
-    B("looks_setsizeto",{in:{SIZE:N(50)}}),
-    B("looks_cleargraphiceffects"),
-    B("looks_show"),
-    B("data_setvariableto",{f:{VARIABLE:["ペンの太さ",VAR_ID]},in:{VALUE:S("6")}}),
-    B("pen_penDown"),
+  const ORB="a1b2c3d4e5f60718293a4b5c6d7e8f90",BG="b2c3d4e5f60718293a4b5c6d7e8f90a1",SND="c3d4e5f60718293a4b5c6d7e8f90a1b2",V="v_pensize";
+  const{blocks,top}=compileBlocks();
+  const mm=()=>MENU("motion_pointtowards_menu","TOWARDS","_mouse_");
+  top([B("event_whenflagclicked"),B("pen_clear"),B("pen_setPenSizeTo",{in:{SIZE:N(6)}}),
+    B("pen_setPenColorToColor",{in:{COLOR:C("#00e5ff")}}),B("motion_gotoxy",{in:{X:N(0),Y:N(0)}}),
+    B("looks_setsizeto",{in:{SIZE:N(50)}}),B("looks_cleargraphiceffects"),B("looks_show"),
+    B("data_setvariableto",{f:{VARIABLE:["ペンの太さ",V]},in:{VALUE:S("6")}}),B("pen_penDown"),
     B("control_forever",{sub:{SUBSTACK:[
-      B("motion_pointtowards",{in:{TOWARDS:mouseMenu()}}),
-      B("motion_movesteps",{in:{STEPS:B("operator_divide",{in:{
-        NUM1:B("sensing_distanceto",{in:{DISTANCETOMENU:MENU("sensing_distancetomenu","DISTANCETOMENU","_mouse_")}}),
-        NUM2:N(4)}})}}),
+      B("motion_pointtowards",{in:{TOWARDS:mm()}}),
+      B("motion_movesteps",{in:{STEPS:B("operator_divide",{in:{NUM1:B("sensing_distanceto",{in:{DISTANCETOMENU:MENU("sensing_distancetomenu","DISTANCETOMENU","_mouse_")}}),NUM2:N(4)}})}}),
       B("pen_changePenColorParamBy",{in:{COLOR_PARAM:MENU("pen_menu_COLOR_PARAM","COLOR_PARAM","color"),VALUE:N(3)}})
-    ]}})
-  ],40,40);
-  top([
-    B("event_whenkeypressed",{f:{KEY:"space"}}),
-    B("pen_clear"),
-    B("sound_play",{in:{SOUND_MENU:MENU("sound_sounds_menu","SOUND_MENU","ポップ")}})
-  ],40,560);
-  top([
-    B("event_whenkeypressed",{f:{KEY:"up arrow"}}),
-    B("pen_changePenSizeBy",{in:{VALUE:N(1)}}),
-    B("data_changevariableby",{f:{VARIABLE:["ペンの太さ",VAR_ID]},in:{VALUE:N(1)}})
-  ],420,40);
-  top([
-    B("event_whenkeypressed",{f:{KEY:"down arrow"}}),
-    B("pen_changePenSizeBy",{in:{VALUE:N(-1)}}),
-    B("data_changevariableby",{f:{VARIABLE:["ペンの太さ",VAR_ID]},in:{VALUE:N(-1)}})
-  ],420,260);
-
-  const orbSvg=`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><radialGradient id="g" cx="0.35" cy="0.3" r="0.85"><stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="#7df9ff"/><stop offset="1" stop-color="#0077ff"/></radialGradient></defs><circle cx="48" cy="48" r="42" fill="#00e5ff" opacity="0.22"/><circle cx="48" cy="48" r="30" fill="url(#g)"/><circle cx="38" cy="36" r="8" fill="#ffffff" opacity="0.85"/></svg>`;
-  let stars="";
-  const starPos=[[30,40],[90,26],[150,70],[210,34],[300,52],[360,28],[430,60],[460,120],[40,140],[120,300],[390,320],[450,250],[260,330],[60,230]];
-  for(const [x,y] of starPos) stars+=`<circle cx="${x}" cy="${y}" r="${(x+y)%3===0?1.6:1}" fill="#ffffff" opacity="0.5"/>`;
-  let grid="";
-  for(let y=60;y<360;y+=60) grid+=`M0 ${y} H480 `;
-  for(let x=60;x<480;x+=60) grid+=`M${x} 0 V360 `;
-  const bgSvg=`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1035"/><stop offset="0.55" stop-color="#141b3d"/><stop offset="1" stop-color="#0b1026"/></linearGradient><radialGradient id="gl" cx="0.5" cy="0.42" r="0.75"><stop offset="0" stop-color="#3b2f7a" stop-opacity="0.9"/><stop offset="1" stop-color="#0b1026" stop-opacity="0"/></radialGradient></defs><rect width="480" height="360" fill="url(#bg)"/><rect width="480" height="360" fill="url(#gl)"/><path d="${grid}" stroke="#4c97ff" stroke-opacity="0.08" stroke-width="1" fill="none"/>${stars}<ellipse cx="240" cy="368" rx="300" ry="60" fill="#9966ff" opacity="0.12"/></svg>`;
+    ]}})],40,40);
+  top([B("event_whenkeypressed",{f:{KEY:"space"}}),B("pen_clear"),B("sound_play",{in:{SOUND_MENU:MENU("sound_sounds_menu","SOUND_MENU","ポップ")}})],40,560);
+  top([B("event_whenkeypressed",{f:{KEY:"up arrow"}}),B("pen_changePenSizeBy",{in:{VALUE:N(1)}}),B("data_changevariableby",{f:{VARIABLE:["ペンの太さ",V]},in:{VALUE:N(1)}})],420,40);
+  top([B("event_whenkeypressed",{f:{KEY:"down arrow"}}),B("pen_changePenSizeBy",{in:{VALUE:N(-1)}}),B("data_changevariableby",{f:{VARIABLE:["ペンの太さ",V]},in:{VALUE:N(-1)}})],420,260);
+  const orb=`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><defs><radialGradient id="g" cx="0.35" cy="0.3" r="0.85"><stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="#7df9ff"/><stop offset="1" stop-color="#0077ff"/></radialGradient></defs><circle cx="48" cy="48" r="42" fill="#00e5ff" opacity="0.22"/><circle cx="48" cy="48" r="30" fill="url(#g)"/><circle cx="38" cy="36" r="8" fill="#fff" opacity="0.85"/></svg>`;
+  let stars="";for(const[x,y]of[[30,40],[90,26],[150,70],[210,34],[300,52],[360,28],[430,60],[460,120],[40,140],[120,300],[390,320],[450,250],[260,330],[60,230]])stars+=`<circle cx="${x}" cy="${y}" r="${(x+y)%3===0?1.6:1}" fill="#fff" opacity="0.5"/>`;
+  let grid="";for(let y=60;y<360;y+=60)grid+=`M0 ${y} H480 `;for(let x=60;x<480;x+=60)grid+=`M${x} 0 V360 `;
+  const bg=`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1035"/><stop offset="0.55" stop-color="#141b3d"/><stop offset="1" stop-color="#0b1026"/></linearGradient><radialGradient id="gl" cx="0.5" cy="0.42" r="0.75"><stop offset="0" stop-color="#3b2f7a" stop-opacity="0.9"/><stop offset="1" stop-color="#0b1026" stop-opacity="0"/></radialGradient></defs><rect width="480" height="360" fill="url(#bg)"/><rect width="480" height="360" fill="url(#gl)"/><path d="${grid}" stroke="#4c97ff" stroke-opacity="0.08" fill="none"/>${stars}<ellipse cx="240" cy="368" rx="300" ry="60" fill="#9966ff" opacity="0.12"/></svg>`;
   const wav=makePopWav();
-  const project={
-    targets:[
-      { isStage:true,name:"Stage",variables:{[VAR_ID]:["ペンの太さ",6]},lists:{},broadcasts:{},blocks:{},comments:{},
-        currentCostume:0,costumes:[{assetId:BG_ID,name:"ネオン背景",bitmapResolution:1,md5ext:BG_ID+".svg",dataFormat:"svg",rotationCenterX:240,rotationCenterY:180}],
-        sounds:[],volume:100,layerOrder:0,tempo:60,videoTransparency:50,videoState:"off",textToSpeechLanguage:null },
-      { isStage:false,name:"オーブ",variables:{},lists:{},broadcasts:{},blocks,comments:{},
-        currentCostume:0,costumes:[{assetId:ORB_ID,name:"オーブ",bitmapResolution:1,md5ext:ORB_ID+".svg",dataFormat:"svg",rotationCenterX:48,rotationCenterY:48}],
-        sounds:[{assetId:SND_ID,name:"ポップ",dataFormat:"wav",format:"",rate:wav.rate,sampleCount:wav.samples,md5ext:SND_ID+".wav"}],
-        volume:100,layerOrder:1,visible:true,x:0,y:0,size:50,direction:90,draggable:false,rotationStyle:"all around" }
-    ],
-    monitors:[{id:VAR_ID,mode:"default",opcode:"data_variable",params:{VARIABLE:"ペンの太さ"},spriteName:null,value:6,width:0,height:0,x:8,y:8,visible:true,sliderMin:0,sliderMax:100,isDiscrete:true}],
-    extensions:["pen"],
-    meta:{semver:"3.0.0",vm:"2.3.0",agent:"ScratchModPlayer demo generator"}
-  };
-  return zipStore([
-    {name:"project.json",data:enc.encode(JSON.stringify(project))},
-    {name:ORB_ID+".svg",data:enc.encode(orbSvg)},
-    {name:BG_ID+".svg",data:enc.encode(bgSvg)},
-    {name:SND_ID+".wav",data:wav.bytes}
-  ]);
+  const project={targets:[
+    {isStage:true,name:"Stage",variables:{[V]:["ペンの太さ",6]},lists:{},broadcasts:{},blocks:{},comments:{},currentCostume:0,
+      costumes:[{assetId:BG,name:"ネオン背景",bitmapResolution:1,md5ext:BG+".svg",dataFormat:"svg",rotationCenterX:240,rotationCenterY:180}],
+      sounds:[],volume:100,layerOrder:0,tempo:60,videoTransparency:50,videoState:"off",textToSpeechLanguage:null},
+    {isStage:false,name:"オーブ",variables:{},lists:{},broadcasts:{},blocks,comments:{},currentCostume:0,
+      costumes:[{assetId:ORB,name:"オーブ",bitmapResolution:1,md5ext:ORB+".svg",dataFormat:"svg",rotationCenterX:48,rotationCenterY:48}],
+      sounds:[{assetId:SND,name:"ポップ",dataFormat:"wav",format:"",rate:wav.rate,sampleCount:wav.samples,md5ext:SND+".wav"}],
+      volume:100,layerOrder:1,visible:true,x:0,y:0,size:50,direction:90,draggable:false,rotationStyle:"all around"}],
+    monitors:[{id:V,mode:"default",opcode:"data_variable",params:{VARIABLE:"ペンの太さ"},spriteName:null,value:6,width:0,height:0,x:8,y:8,visible:true,sliderMin:0,sliderMax:100,isDiscrete:true}],
+    extensions:["pen"],meta:{semver:"3.0.0",vm:"2.3.0",agent:"ScratchModPlayer"}};
+  return zipStore([{name:"project.json",data:enc.encode(JSON.stringify(project))},{name:ORB+".svg",data:enc.encode(orb)},{name:BG+".svg",data:enc.encode(bg)},{name:SND+".wav",data:wav.bytes}]);
 }
-/* ベンチマーク: 非ワープ repeat ループで反復回数を計測。
-   互換モードでは毎フレーム1反復(≈30/s)、ターボでは数百万/s になる。 */
 function generateBenchProject(){
-  const enc=new TextEncoder();
-  const BG_ID="d4e5f60718293a4b5c6d7e8f90a1b2c3";
-  const DOT_ID="e5f60718293a4b5c6d7e8f90a1b2c3d4";
-  const VAR_ID="v_bench";
-  const {blocks,top}=compileBlocks();
-  top([
-    B("event_whenflagclicked"),
-    B("data_setvariableto",{f:{VARIABLE:["演算回数",VAR_ID]},in:{VALUE:S("0")}}),
-    B("control_forever",{sub:{SUBSTACK:[
-      B("control_repeat",{in:{TIMES:N(100000)},sub:{SUBSTACK:[
-        B("data_changevariableby",{f:{VARIABLE:["演算回数",VAR_ID]},in:{VALUE:N(1)}})
-      ]}})
-    ]}})
-  ],40,40);
-  const bgSvg=`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#171030"/><stop offset="1" stop-color="#0b1026"/></linearGradient></defs><rect width="480" height="360" fill="url(#b)"/><text x="240" y="150" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="bold" fill="#ffbf00">⚡ BENCHMARK</text><text x="240" y="185" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#b9aedc">ループ反復回数を計測中…</text></svg>`;
-  const dotSvg=`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="3" fill="#59c059"/></svg>`;
-  const project={
-    targets:[
-      { isStage:true,name:"Stage",variables:{[VAR_ID]:["演算回数",0]},lists:{},broadcasts:{},blocks,comments:{},
-        currentCostume:0,costumes:[{assetId:BG_ID,name:"bench",bitmapResolution:1,md5ext:BG_ID+".svg",dataFormat:"svg",rotationCenterX:240,rotationCenterY:180}],
-        sounds:[],volume:100,layerOrder:0,tempo:60,videoTransparency:50,videoState:"off",textToSpeechLanguage:null },
-      { isStage:false,name:"ダミー",variables:{},lists:{},broadcasts:{},blocks:{},comments:{},
-        currentCostume:0,costumes:[{assetId:DOT_ID,name:"dot",bitmapResolution:1,md5ext:DOT_ID+".svg",dataFormat:"svg",rotationCenterX:4,rotationCenterY:4}],
-        sounds:[],volume:100,layerOrder:1,visible:false,x:0,y:0,size:100,direction:90,draggable:false,rotationStyle:"all around" }
-    ],
-    monitors:[{id:VAR_ID,mode:"large",opcode:"data_variable",params:{VARIABLE:"演算回数"},spriteName:null,value:0,width:0,height:0,x:170,y:210,visible:true,sliderMin:0,sliderMax:100,isDiscrete:true}],
-    extensions:[],
-    meta:{semver:"3.0.0",vm:"2.3.0",agent:"ScratchModPlayer benchmark"}
-  };
-  return zipStore([
-    {name:"project.json",data:enc.encode(JSON.stringify(project))},
-    {name:BG_ID+".svg",data:enc.encode(bgSvg)},
-    {name:DOT_ID+".svg",data:enc.encode(dotSvg)}
-  ]);
+  const enc=new TextEncoder(),BG="d4e5f60718293a4b5c6d7e8f90a1b2c3",DOT="e5f60718293a4b5c6d7e8f90a1b2c3d4",V="v_bench";
+  const{blocks,top}=compileBlocks();
+  top([B("event_whenflagclicked"),B("data_setvariableto",{f:{VARIABLE:["演算回数",V]},in:{VALUE:S("0")}}),
+    B("control_forever",{sub:{SUBSTACK:[B("control_repeat",{in:{TIMES:N(250000)},sub:{SUBSTACK:[
+      B("data_changevariableby",{f:{VARIABLE:["演算回数",V]},in:{VALUE:N(1)}})]}})]}})],40,40);
+  const bg=`<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360"><defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#171030"/><stop offset="1" stop-color="#0b1026"/></linearGradient></defs><rect width="480" height="360" fill="url(#b)"/><text x="240" y="146" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="bold" fill="#ffbf00">BENCHMARK</text><text x="240" y="180" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#b9aedc">ループ反復回数を実測中</text></svg>`;
+  const dot=`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><circle cx="4" cy="4" r="3" fill="#59c059"/></svg>`;
+  const project={targets:[
+    {isStage:true,name:"Stage",variables:{[V]:["演算回数",0]},lists:{},broadcasts:{},blocks,comments:{},currentCostume:0,
+      costumes:[{assetId:BG,name:"bench",bitmapResolution:1,md5ext:BG+".svg",dataFormat:"svg",rotationCenterX:240,rotationCenterY:180}],
+      sounds:[],volume:100,layerOrder:0,tempo:60,videoTransparency:50,videoState:"off",textToSpeechLanguage:null},
+    {isStage:false,name:"ダミー",variables:{},lists:{},broadcasts:{},blocks:{},comments:{},currentCostume:0,
+      costumes:[{assetId:DOT,name:"dot",bitmapResolution:1,md5ext:DOT+".svg",dataFormat:"svg",rotationCenterX:4,rotationCenterY:4}],
+      sounds:[],volume:100,layerOrder:1,visible:false,x:0,y:0,size:100,direction:90,draggable:false,rotationStyle:"all around"}],
+    monitors:[{id:V,mode:"large",opcode:"data_variable",params:{VARIABLE:"演算回数"},spriteName:null,value:0,width:0,height:0,x:168,y:208,visible:true,sliderMin:0,sliderMax:100,isDiscrete:true}],
+    extensions:[],meta:{semver:"3.0.0",vm:"2.3.0",agent:"ScratchModPlayer benchmark"}};
+  return zipStore([{name:"project.json",data:enc.encode(JSON.stringify(project))},{name:BG+".svg",data:enc.encode(bg)},{name:DOT+".svg",data:enc.encode(dot)}]);
 }
 
 /* ============================================================
-   エンジン起動
+   engine
    ============================================================ */
-const CDNS=[
-  "https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding/dist/scaffolding-min.js",
-  "https://unpkg.com/@turbowarp/scaffolding/dist/scaffolding-min.js"
-];
+const CDNS=["https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding/dist/scaffolding-min.js",
+  "https://unpkg.com/@turbowarp/scaffolding/dist/scaffolding-min.js"];
 function loadScript(src,timeout=25000){
-  return new Promise((res,rej)=>{
-    const s=document.createElement("script"); s.src=src; s.async=true;
-    const t=setTimeout(()=>{s.remove();rej(new Error("タイムアウト"));},timeout);
-    s.onload=()=>{clearTimeout(t);res();};
-    s.onerror=()=>{clearTimeout(t);s.remove();rej(new Error("ネットワークエラー"));};
-    document.head.appendChild(s);
-  });
+  return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.async=true;
+    const t=setTimeout(()=>{s.remove();rej(new Error("タイムアウト"))},timeout);
+    s.onload=()=>{clearTimeout(t);res()};s.onerror=()=>{clearTimeout(t);s.remove();rej(new Error("ネットワークエラー"))};
+    document.head.appendChild(s)});
 }
 async function bootEngine(){
-  if(booting||engineReady) return;
-  booting=true;
-  setStatus("load","エンジン取得中…");
-  overlayEngineLoading(0);
+  if(booting||engineReady)return;
+  booting=true;setStatus("load","エンジン取得中…");overlayEngineLoading(0);
   for(let i=0;i<CDNS.length;i++){
-    overlayEngineLoading(i);
-    log("info","エンジンを取得中… ("+(i+1)+"/"+CDNS.length+")");
+    overlayEngineLoading(i);log("info","エンジン取得中 ("+(i+1)+"/"+CDNS.length+")");
     try{
-      if(!window.Scaffolding) await loadScript(CDNS[i]);
+      if(!window.Scaffolding)await loadScript(CDNS[i]);
       const Ctor=(window.Scaffolding&&window.Scaffolding.Scaffolding)||window.Scaffolding;
-      if(typeof Ctor!=="function") throw new Error("Scaffolding グローバルが見つかりません");
-      initEngine(Ctor); booting=false; return;
-    }catch(e){ log("warn","取得失敗: "+e.message); }
+      if(typeof Ctor!=="function")throw new Error("Scaffolding グローバルなし");
+      initEngine(Ctor);booting=false;return;
+    }catch(e){log("warn","取得失敗: "+e.message)}
   }
-  booting=false;
-  setStatus("err","エンジンエラー");
-  overlayEngineError();
-  toast("err","エンジンの取得に失敗しました。接続を確認して再試行してください。");
-  uiBlip("error");
+  booting=false;setStatus("err","エンジンエラー");overlayEngineError();
+  toast("err","エンジン取得に失敗しました。接続を確認して再試行してください");uiBlip("error");
 }
-
-/* ★高速化の核心: TurboWarp VM のランタイムオプションを全部入れる */
+function eff(){return perfOverride?{...settings,...perfOverride}:settings}
+function jitActive(){
+  const rt=safe(()=>sc.vm.runtime);if(!rt)return false;
+  if(typeof rt.hasCompiler==="function")return !!safe(()=>rt.hasCompiler());
+  return !!(rt.compilerOptions&&rt.compilerOptions.enabled);
+}
 function applyPerformance(){
-  if(!sc) return;
-  const vm=sc.vm, rt=vm.runtime;
-  safe(()=>vm.setTurboMode(!!settings.turbo));
-  safe(()=>vm.setFramerate(clamp(Number(settings.fps)||60,1,250)));
-  safe(()=>{ if(typeof vm.setInterpolation==="function") vm.setInterpolation(!!settings.interp); });
-  // ワープタイマー: 「再描画なしで実行」を本家と同じく长时间実行させる
-  safe(()=>{ if("warpTimer" in rt) rt.warpTimer=!!settings.warpTimer; });
-  safe(()=>{ if(typeof rt.setWarpTimer==="function") rt.setWarpTimer(!!settings.warpTimer); });
-  // フェンス/_misc 上限/クローン上限
-  safe(()=>{
-    if(typeof rt.setRuntimeOptions==="function"){
-      rt.setRuntimeOptions({
-        fencing:!settings.limitsOff,
-        miscLimits:!settings.limitsOff,
-        maxClones:settings.maxClones>0?settings.maxClones:Infinity
-      });
-    }
-  });
-  // 高画質レンダは GPU コスト大。デフォルト OFF で内部 480×360 描画
-  safe(()=>{ if(rt.renderer&&rt.renderer.setUseHighQualityRender) rt.renderer.setUseHighQualityRender(!!settings.hq); });
+  if(!sc)return;
+  const s=eff(),vm=sc.vm,rt=vm.runtime;
+  safe(()=>vm.setTurboMode(!!s.turbo));
+  safe(()=>vm.setFramerate(clamp(Number(s.fps)||60,1,250)));
+  safe(()=>{if(typeof vm.setInterpolation==="function")vm.setInterpolation(!!s.interp)});
+  const co={enabled:!!s.jit,warpTimer:!!s.warpTimer};
+  let done=false;
+  if(typeof vm.setCompilerOptions==="function"){safe(()=>{vm.setCompilerOptions(co);done=true})}
+  if(!done&&typeof rt.setCompilerOptions==="function"){safe(()=>{rt.setCompilerOptions(co);done=true})}
+  if(rt.compilerOptions)safe(()=>{rt.compilerOptions.enabled=!!s.jit;rt.compilerOptions.warpTimer=!!s.warpTimer});
+  safe(()=>{if("warpTimer"in rt)rt.warpTimer=!!s.warpTimer});
+  safe(()=>{if(typeof rt.setRuntimeOptions==="function")rt.setRuntimeOptions({fencing:!s.limitsOff,miscLimits:!s.limitsOff,maxClones:s.maxClones>0?s.maxClones:Infinity})});
+  safe(()=>{if(rt.renderer&&rt.renderer.setUseHighQualityRender)rt.renderer.setUseHighQualityRender(!!s.hq)});
+  jitSupported=jitActive();
+  updateEngineBadges();
 }
-
-/* ★マウス補正: 毎イベント、canvas の実矩形からステージ座標系を再計算して VM に渡す。
-   レターボックス / 全画面 / 拡大縮小 / カスタムステージサイズでもズレない。 */
+function updateEngineBadges(){
+  const jc=$("jitChip"),jt=$("jitChipText");
+  if(!engineReady){jc.className="badge";jt.textContent="JIT —"}
+  else if(jitSupported){jc.className="badge jit-on";jt.textContent="JIT ACTIVE"}
+  else if(settings.jit){jc.className="badge warn";jt.textContent="JIT 非対応ビルド"}
+  else{jc.className="badge";jt.textContent="INTERPRETER"}
+  const wc=$("wasmChip"),wt=$("wasmChipText");
+  if(wasm){wc.className="badge on";wt.textContent="WASM CRC32"}
+  else{wc.className="badge";wt.textContent="JS CRC32"}
+  $("inspEngine").textContent=wasm?"WASM":"JS";
+}
+/* マウス補正: canvas 実矩形をキャッシュし、毎イベント正確なステージ座標を VM へ渡す */
+let rectCache=null,rectStamp=0;
+function invalidateRect(){rectCache=null}
 function installMouseFix(){
-  const rt=sc.vm.runtime;
-  const mouse=rt.ioDevices&&rt.ioDevices.mouse;
-  const canvas=sc.vm.renderer&&sc.vm.renderer.canvas;
-  if(!mouse||!canvas||mouse.__smpFixed) return;
-  const origPost=mouse.postData.bind(mouse);
+  const rt=sc.vm.runtime,mouse=rt.ioDevices&&rt.ioDevices.mouse,canvas=rt.renderer&&rt.renderer.canvas;
+  if(!mouse||!canvas||mouse.__smpFixed)return;
+  const orig=mouse.postData.bind(mouse);
   let last=null;
-  const track=e=>{ last={x:e.clientX,y:e.clientY}; };
-  window.addEventListener("pointermove",track,{capture:true,passive:true});
-  window.addEventListener("pointerdown",track,{capture:true,passive:true});
-  window.addEventListener("pointerup",track,{capture:true,passive:true});
+  const track=e=>{last={x:e.clientX,y:e.clientY}};
+  for(const ev of["pointermove","pointerdown","pointerup","pointercancel"])
+    window.addEventListener(ev,track,{capture:true,passive:true});
   mouse.postData=data=>{
     if(data&&last&&(typeof data.x==="number"||typeof data.isDown!=="undefined")){
-      const r=canvas.getBoundingClientRect();
-      if(r.width>0&&r.height>0){
-        data=Object.assign({},data,{
-          x:last.x-r.left, y:last.y-r.top,
-          canvasWidth:r.width, canvasHeight:r.height
-        });
-      }
+      const now=performance.now();
+      if(!rectCache||now-rectStamp>400){rectCache=canvas.getBoundingClientRect();rectStamp=now}
+      const r=rectCache;
+      if(r.width>0&&r.height>0)data=Object.assign({},data,{x:last.x-r.left,y:last.y-r.top,canvasWidth:r.width,canvasHeight:r.height});
     }
-    return origPost(data);
+    return orig(data);
   };
   mouse.__smpFixed=true;
-  log("ok","マウス座標補正を有効化（canvas 実矩形から毎イベント再計算）");
+  log("ok","マウス補正を有効化（canvas 実矩形をキャッシュして毎イベント再計算）");
 }
-
-/* 実効ステップ計測: _step をラップしてカウント */
-function installStepMeter(){
+function installMeters(){
   safe(()=>{
-    const rt=sc.vm.runtime;
-    if(typeof rt._step==="function"&&!rt.__smpMetered){
-      const orig=rt._step;
-      rt._step=function(){ stepCounter++; return orig.apply(this,arguments); };
-      rt.__smpMetered=true;
+    const rt=sc.vm.runtime,seq=rt.sequencer;
+    if(seq&&!seq.__smpMetered){
+      const o=seq.stepThreads;
+      seq.stepThreads=function(){const t=performance.now();const r=o.apply(this,arguments);stepMs+=performance.now()-t;stepCount++;return r};
+      seq.__smpMetered=true;
     }
+    const rd=rt.renderer;
+    if(rd&&!rd.__smpMetered){const o=rd.draw.bind(rd);rd.draw=function(){drawCount++;return o.apply(this,arguments)};rd.__smpMetered=true}
   });
 }
-
-function relayoutSoon(){
-  requestAnimationFrame(()=>requestAnimationFrame(()=>safe(()=>sc&&sc.relayout&&sc.relayout())));
-}
+function relayoutSoon(){requestAnimationFrame(()=>requestAnimationFrame(()=>{safe(()=>sc&&sc.relayout&&sc.relayout());invalidateRect()}))}
 function syncStageSize(){
-  const rt=sc.vm.runtime;
-  const w=rt.stageWidth||480, h=rt.stageHeight||360;
-  if(sc.width!==w||sc.height!==h){
-    sc.width=w; sc.height=h;
-    $("stageFrame").style.aspectRatio=w+" / "+h;
-    $("resChip").textContent=w+"×"+h;
-    relayoutSoon();
-  }
+  const rt=sc.vm.runtime,w=rt.stageWidth||480,h=rt.stageHeight||360;
+  if(sc.width!==w||sc.height!==h){sc.width=w;sc.height=h;$("stageFrame").style.aspectRatio=w+" / "+h;$("resChip").textContent=w+"×"+h;relayoutSoon()}
 }
-
 function initEngine(Ctor){
-  sc=new Ctor();
-  sc.width=480; sc.height=360;
-  sc.resizeMode=settings.resize;
-  sc.editableLists=false;
-  sc.shouldConnectPeripherals=()=>false;
-  sc.setup();
-  sc.appendTo($("stageMount"));
-  installStepMeter();
-  installMouseFix();
+  sc=new Ctor();sc.width=480;sc.height=360;sc.resizeMode=settings.resize;sc.editableLists=false;
+  sc.shouldConnectPeripherals=()=>false;sc.setup();sc.appendTo($("stageMount"));
+  installMeters();installMouseFix();
   safe(()=>sc.setExtensionSecurityManager&&sc.setExtensionSecurityManager({
     getSandboxMode:()=>"iframe",
-    canLoadExtensionFromProject:(url)=>{
-      const allow=!!settings.allowExt;
-      log(allow?"warn":"err","カスタム拡張: "+url+" → "+(allow?"許可（サンドボックス）":"ブロック"));
-      return Promise.resolve(allow);
-    }
+    canLoadExtensionFromProject:url=>{log(settings.allowExt?"warn":"err","カスタム拡張: "+url+" → "+(settings.allowExt?"許可":"ブロック"));return Promise.resolve(!!settings.allowExt)}
   }));
   pauseSupported=typeof sc.setPaused==="function";
-  if(!pauseSupported) $("pauseBtn").title="このエンジンビルドは一時停止に非対応です";
-  safe(()=>{
-    sc.vm.on("PROJECT_RUN_START",()=>{ running=true; paused=false; syncRunUI(); });
-    sc.vm.on("PROJECT_RUN_STOP",()=>{ running=false; paused=false; syncRunUI(); });
-  });
-  engineReady=true;
-  applySettings();
-  relayoutSoon();
-  $("flagBtn").disabled=false; $("stopBtn").disabled=false;
-  $("pauseBtn").disabled=!pauseSupported;
-  $("benchBtn").disabled=false;
+  safe(()=>{sc.vm.on("PROJECT_RUN_START",()=>{running=true;paused=false;syncRunUI()});
+    sc.vm.on("PROJECT_RUN_STOP",()=>{running=false;paused=false;syncRunUI()})});
+  engineReady=true;applySettings();relayoutSoon();
+  $("flagBtn").disabled=false;$("stopBtn").disabled=false;$("pauseBtn").disabled=!pauseSupported;$("benchBtn").disabled=false;
   setStatus("ready","準備完了");
+  const rt=sc.vm.runtime;
   log("ok","TurboWarp エンジン初期化完了");
-  log("ok","高速化: ターボ"+(settings.turbo?"ON":"OFF")+" / "+settings.fps+"fps / ワープタイマー"+(settings.warpTimer?"ON":"OFF")+" / 制限解除"+(settings.limitsOff?"ON":"OFF"));
+  log("info","JIT API: vm.setCompilerOptions="+(typeof sc.vm.setCompilerOptions==="function")+" / runtime.setCompilerOptions="+(typeof rt.setCompilerOptions==="function")+" / hasCompiler="+(typeof rt.hasCompiler==="function"));
+  log(jitSupported?"ok":"warn",jitSupported?"JIT コンパイラが利用可能です（既定で有効）":"このビルドでは JIT が有効化できません。ターボ＋ワープタイマーで高速化します");
   startPolling();
-  /* リサイズ監視: サイズが実際に変わった時だけ relayout（ループ storm 防止） */
-  safe(()=>{
-    let lw=0,lh=0,raf=0;
-    new ResizeObserver(entries=>{
-      const r=entries[0].contentRect;
-      if(Math.abs(r.width-lw)<1&&Math.abs(r.height-lh)<1) return;
-      lw=r.width; lh=r.height;
-      if(raf) return;
-      raf=requestAnimationFrame(()=>{ raf=0; safe(()=>sc.relayout&&sc.relayout()); });
-    }).observe($("stageMount"));
-  });
-  if(pendingProject){
-    const p=pendingProject; pendingProject=null;
-    loadProjectBuffer(p.buffer,p.name,p.ext);
-  } else {
-    loadDemo();
-  }
+  safe(()=>{let lw=0,lh=0,raf=0;
+    new ResizeObserver(en=>{const r=en[0].contentRect;invalidateRect();
+      if(Math.abs(r.width-lw)<1&&Math.abs(r.height-lh)<1)return;lw=r.width;lh=r.height;
+      if(raf)return;raf=requestAnimationFrame(()=>{raf=0;safe(()=>sc.relayout&&sc.relayout())})}).observe($("stageMount"))});
+  afterInit();
+}
+async function afterInit(){
+  if(pendingProject){const p=pendingProject;pendingProject=null;await loadProjectBuffer(p.buffer,p.name,p.ext);return}
+  if(!lastReport){await runBenchmark(true);await loadDemo()}
+  else{renderReport(lastReport);await loadDemo()}
 }
 async function loadDemo(){
-  if(!engineReady){ toast("info","エンジン準備中です。完了後に自動で読み込みます"); return; }
-  if(benchRunning){ toast("warn","ベンチマーク実行中です"); return; }
-  try{
-    const buf=generateDemoProject();
-    log("vm","デモプロジェクトを生成しました ("+fmtBytes(buf.byteLength)+")");
-    await loadProjectBuffer(buf,"ネオントレイル（デモ）",".sb3",{demo:true});
-  }catch(e){
-    log("err","デモ生成に失敗: "+e.message);
-    overlayEmpty();
-  }
+  if(!engineReady){toast("info","エンジン準備中です");return}
+  if(benchRunning){toast("warn","ベンチ実行中です");return}
+  try{const buf=generateDemoProject();log("vm","デモ生成 ("+fmtBytes(buf.byteLength)+")");
+    await loadProjectBuffer(buf,"ネオントレイル（デモ）",".sb3",{demo:true})}
+  catch(e){log("err","デモ生成失敗: "+e.message);overlayEmpty()}
 }
 
 /* ============================================================
-   プロジェクト読込
+   project load + inspection
    ============================================================ */
 async function loadProjectBuffer(buffer,name,ext,opts={}){
-  if(!engineReady){ pendingProject={buffer,name,ext}; toast("info","エンジン準備後に自動で読み込みます"); return; }
-  overlayProjectLoading(name);
-  setStatus("load","読込中…");
-  $("demoHint").classList.add("gone");
+  if(!engineReady){pendingProject={buffer,name,ext};toast("info","エンジン準備後に読み込みます");return}
+  overlayProjectLoading(name);setStatus("load","読込中…");$("demoHint").classList.add("gone");
   const prev=currentProject;
   try{
     safe(()=>sc.stopAll&&sc.stopAll());
-    let input=buffer;
-    const bytes=new Uint8Array(buffer);
+    let input=buffer;const bytes=new Uint8Array(buffer);
     const isZip=bytes[0]===0x50&&bytes[1]===0x4B;
-    if(!isZip){
-      input=JSON.parse(new TextDecoder().decode(buffer));
-      log("info","JSON 形式として解析しました（sb2 互換）");
-    }
+    if(!isZip){input=JSON.parse(new TextDecoder().decode(buffer));log("info","JSON として解析（sb2 互換）")}
     await sc.loadProject(input);
     currentProject={buffer,name,ext:ext||".sb3"};
-    syncStageSize();               // ★カスタムステージサイズ対応（マウス座標の前提）
-    applySettings();               // ★loadProject が 옵션 をリセットしても高速設定を再適用
-    relayoutSoon();
-    updateProjectMeta();
-    rebuildSprites(); rebuildVars();
-    hideOverlay();
-    $("exportBtn").disabled=false; $("shotBtn").disabled=false;
+    syncStageSize();applySettings();relayoutSoon();
+    updateProjectMeta();rebuildSprites();rebuildVars();hideOverlay();
+    $("exportBtn").disabled=false;$("shotBtn").disabled=false;
     $("fileName").textContent=name+" ・ "+fmtBytes(buffer.byteLength);
     document.title=name+" — Scratch Mod Player";
-    const targets=sc.vm.runtime.targets||[];
-    const nBlocks=targets.reduce((a,t)=>a+Object.keys(t.blocks||{}).length,0);
-    log("ok","読込完了: "+name+" — スプライト "+(targets.length-1)+" / ブロック "+nBlocks);
-    if(!opts.quiet){ toast("ok","「"+name+"」を読み込みました"); uiBlip("success"); }
-    const autoplay=opts.autoplay!==undefined?opts.autoplay:settings.autoplay;
-    if(autoplay){ safe(()=>sc.greenFlag()); running=true; log("vm","グリーンフラッグ（自動実行）"); }
-    setStatus(running?"run":"ready",running?"実行中":"準備完了");
-    syncRunUI();
-    if(opts.demo){
-      const h=$("demoHint"); h.classList.remove("gone");
-      clearTimeout(h._t); h._t=setTimeout(()=>h.classList.add("gone"),12000);
-    }
+    const tg=sc.vm.runtime.targets||[];
+    log("ok","読込完了: "+name+" — スプライト "+(tg.length-1)+" / ブロック "+tg.reduce((a,t)=>a+Object.keys(t.blocks||{}).length,0));
+    if(!opts.quiet){toast("ok","「"+name+"」を読み込みました");uiBlip("success")}
+    const auto=opts.autoplay!==undefined?opts.autoplay:settings.autoplay;
+    if(auto){safe(()=>sc.greenFlag());running=true;log("vm","グリーンフラッグ（自動実行）")}
+    setStatus(running?"run":"ready",running?"実行中":"準備完了");syncRunUI();
+    if(opts.demo){const h=$("demoHint");h.classList.remove("gone");clearTimeout(h._t);h._t=setTimeout(()=>h.classList.add("gone"),12000)}
+    if(isZip&&!opts.noInspect)inspectProject(buffer,name);
   }catch(e){
-    console.error(e);
-    log("err","読込失敗: "+(e&&e.message||e));
-    if(!opts.quiet){ toast("err","プロジェクトを読み込めませんでした"); uiBlip("error"); }
-    setStatus("err","読込エラー");
-    currentProject=null;
+    console.error(e);log("err","読込失敗: "+(e&&e.message||e));
+    if(!opts.quiet){toast("err","プロジェクトを読み込めませんでした");uiBlip("error")}
+    setStatus("err","読込エラー");currentProject=null;
     if(prev){
-      log("info","前のプロジェクトを復元しています…");
-      try{
-        await sc.loadProject(prev.buffer);
-        currentProject=prev; syncStageSize(); applySettings(); updateProjectMeta(); rebuildSprites(); rebuildVars();
-        hideOverlay(); setStatus("ready","準備完了"); relayoutSoon();
-        log("ok","復元完了: "+prev.name);
-        return;
-      }catch(_){/* 復元不可 */}
+      log("info","前のプロジェクトを復元中…");
+      try{await sc.loadProject(prev.buffer);currentProject=prev;syncStageSize();applySettings();
+        updateProjectMeta();rebuildSprites();rebuildVars();hideOverlay();setStatus("ready","準備完了");relayoutSoon();
+        log("ok","復元完了: "+prev.name);return}catch(_){}
     }
     overlayProjectError(name,e&&e.message||String(e));
   }
 }
 function handleFile(file){
-  if(!file) return;
-  if(benchRunning){ toast("warn","ベンチマーク実行中です。完了までお待ちください"); return; }
-  const lower=file.name.toLowerCase();
-  const ext=lower.endsWith(".sb2")?".sb2":lower.endsWith(".sb3")?".sb3":null;
-  if(!ext){ toast("err",".sb3 / .sb2 ファイルを選択してください"); log("err","非対応ファイル: "+file.name); uiBlip("error"); return; }
+  if(!file)return;
+  if(benchRunning){toast("warn","ベンチ実行中です");return}
+  const l=file.name.toLowerCase(),ext=l.endsWith(".sb2")?".sb2":l.endsWith(".sb3")?".sb3":null;
+  if(!ext){toast("err",".sb3 / .sb2 を選択してください");log("err","非対応: "+file.name);uiBlip("error");return}
   log("info","ファイル選択: "+file.name+" ("+fmtBytes(file.size)+")");
-  file.arrayBuffer().then(buf=>loadProjectBuffer(buf,file.name,ext))
-    .catch(e=>{ toast("err","ファイルの読み取りに失敗しました"); log("err",e.message); });
+  file.arrayBuffer().then(b=>loadProjectBuffer(b,file.name,ext)).catch(e=>{toast("err","読み取りに失敗");log("err",e.message)});
+}
+let inspectToken=0;
+async function inspectProject(buffer,name){
+  const token=++inspectToken,list=$("inspList"),sum=$("inspSummary"),bar=$("inspBar");
+  list.innerHTML='<div class="empty-note">検証中…</div>';bar.style.width="0%";
+  let entries;
+  try{entries=parseZip(buffer)}catch(e){
+    sum.innerHTML='<span class="ins-chip">ZIP 解析失敗</span>';
+    list.innerHTML='<div class="empty-note">'+e.message+'</div>';return;
+  }
+  const t0=performance.now();let verified=0,failed=0,skipped=0,totalBytes=0,done=0;
+  const rows=entries.slice().sort((a,b)=>b.usize-a.usize);
+  const frag=document.createDocumentFragment();
+  const rowEls=[];
+  for(const en of rows){
+    const r=document.createElement("div");r.className="insp-row";
+    const n=document.createElement("span");n.className="insp-name";n.textContent=en.name;n.title=en.name;
+    const s=document.createElement("span");s.className="insp-size";s.textContent=fmtBytes(en.usize);
+    const m=document.createElement("span");m.className="insp-m";m.textContent=en.method===0?"STORE":en.method===8?"DEFL":"M"+en.method;
+    const c=document.createElement("span");c.className="insp-c skip";c.textContent="…";
+    r.append(n,s,m,c);frag.appendChild(r);rowEls.push({en,c});
+  }
+  list.innerHTML="";list.appendChild(frag);
+  for(const{en,c}of rowEls){
+    if(token!==inspectToken)return;
+    let raw=null;
+    if(en.method===0)raw=en.data;
+    else if(en.method===8)raw=await inflateRaw(en.data);
+    if(!raw){c.className="insp-c skip";c.textContent="—";c.title="展開非対応";skipped++}
+    else{
+      totalBytes+=raw.length;
+      const got=await crcFast(raw,true);
+      if(got===(en.crc>>>0)){c.className="insp-c ok";c.textContent="OK";verified++}
+      else{c.className="insp-c bad";c.textContent="NG";c.title="期待 0x"+(en.crc>>>0).toString(16)+" / 実際 0x"+got.toString(16);failed++}
+    }
+    done++;bar.style.width=(done/rowEls.length*100).toFixed(1)+"%";
+    if(done%4===0)await yieldUI();
+  }
+  const dt=(performance.now()-t0)/1000,mbps=totalBytes/1048576/Math.max(.001,dt);
+  sum.innerHTML="";
+  const chips=[["アセット",entries.length],["検証 OK",verified],["NG",failed],["スキップ",skipped],
+    ["検証量",fmtBytes(totalBytes)],["速度",mbps.toFixed(0)+" MB/s"],["エンジン",wasm?"WASM":"JS"]];
+  for(const[k,v]of chips){const s=document.createElement("span");s.className="ins-chip";s.innerHTML=k+" <b></b>";s.querySelector("b").textContent=v;sum.appendChild(s)}
+  log(failed?"err":"ok","sb3 検査: "+name+" — "+verified+" 件 OK / "+failed+" 件 NG / "+skipped+" 件スキップ（"+(wasm?"WASM":"JS")+" · "+mbps.toFixed(0)+" MB/s）");
+  if(failed)toast("err","CRC 不一致が "+failed+" 件あります。ファイルが破損している可能性があります");
 }
 
 /* ============================================================
-   速度ベンチマーク
+   benchmark
    ============================================================ */
 function readBenchVar(){
-  const stage=(sc.vm.runtime.targets||[]).find(t=>t.isStage);
-  if(!stage) return 0;
-  const v=Object.values(stage.variables).find(v=>v.name==="演算回数");
+  const st=(sc.vm.runtime.targets||[]).find(t=>t.isStage);if(!st)return 0;
+  const v=Object.values(st.variables).find(v=>v.name==="演算回数");
   return v?Number(v.value)||0:0;
 }
 function setBenchUI(active){
   $("benchBtn").disabled=active||!engineReady;
+  $("benchSkip").style.display=active?"":"none";
   $("flagBtn").disabled=active||!engineReady;
   $("stopBtn").disabled=active||!engineReady;
   $("pauseBtn").disabled=active||!engineReady||!pauseSupported;
   $("openBtn").disabled=active;
 }
-function updateBenchChip(){
-  if(lastBench){
-    $("stBench").textContent=fmtRate(lastBench.rate);
-    $("benchInfo").innerHTML="直近: <b>"+fmtRate(lastBench.rate)+"</b>（"+lastBench.label+"）";
-  }
+function setProgress(p){$("benchProgress").style.width=clamp(p*100,0,100).toFixed(1)+"%"}
+async function measureRate(ms,label){
+  safe(()=>sc.stopAll&&sc.stopAll());
+  await wait(60);
+  safe(()=>sc.greenFlag());running=true;syncRunUI();
+  await wait(320);
+  const v0=readBenchVar(),t0=performance.now();
+  let el=0;
+  while(el<ms&&!benchAbort){await wait(90);el=performance.now()-t0;$("benchStatus").innerHTML="<b>"+label+"</b> 計測中… "+Math.min(100,Math.round(el/ms*100))+"%"}
+  const v1=readBenchVar(),t1=performance.now();
+  safe(()=>sc.stopAll&&sc.stopAll());running=false;syncRunUI();
+  return Math.max(0,(v1-v0)/((t1-t0)/1000));
 }
-async function runBenchmark(){
-  if(!engineReady||benchRunning) return;
-  benchRunning=true; setBenchUI(true);
-  const prev=currentProject;
-  const label=PRESET_LABEL[detectPreset()]||"カスタム";
-  let result=null;
-  try{
-    log("vm","ベンチマーク開始（プリセット: "+label+"）");
-    const buf=generateBenchProject();
-    await loadProjectBuffer(buf,"速度ベンチマーク",".sb3",{quiet:true,autoplay:false});
-    overlayBench("ウォームアップ中…");
-    safe(()=>sc.greenFlag()); running=true; syncRunUI();
-    await sleep(450);
-    const v0=readBenchVar(), t0=performance.now();
-    overlayBench("計測中…（1.5秒）");
-    await sleep(1500);
-    const v1=readBenchVar(), t1=performance.now();
-    safe(()=>sc.stopAll&&sc.stopAll()); running=false; syncRunUI();
-    const rate=Math.max(0,(v1-v0)/((t1-t0)/1000));
-    result={rate,label,date:Date.now()};
-    const isBest=!lastBench||rate>lastBench.rate;
-    lastBench=result;
-    safe(()=>localStorage.setItem("smp.bench.v1",JSON.stringify(result)));
-    updateBenchChip();
-    log("ok","ベンチ結果: "+fmtRate(rate)+"（"+label+" / "+settings.fps+"fps"+(settings.turbo?" / ターボ":"")+"）");
-    if(isBest&&rate>0){ toast("ok","🏆 自己ベスト更新！ "+fmtRate(rate)); }
-    else toast("info","ベンチ結果: "+fmtRate(rate));
-    uiBlip("success");
-    if(rate<1000) log("warn","低速です。プリセット「高速」または「最速」（ターボON）を試してください");
-  }catch(e){
-    log("err","ベンチ失敗: "+(e&&e.message||e));
-    toast("err","ベンチマークに失敗しました");
-  }finally{
-    benchRunning=false; setBenchUI(false);
-    if(prev){
-      await loadProjectBuffer(prev.buffer,prev.name,prev.ext,{quiet:true});
-      log("info","元のプロジェクトに戻りました: "+prev.name);
-    }else{
-      overlayEmpty();
+async function wasmBench(){
+  const size=6*1024*1024,buf=new Uint8Array(size);
+  for(let i=0;i<size;i++)buf[i]=(i*31+(i>>7))&0xFF;
+  const run=fn=>{const t=performance.now();const c=fn();const d=performance.now()-t;return{mbps:size/1048576/(d/1000),crc:c}};
+  let jsBest=0,jsCrc=0;
+  for(let i=0;i<3;i++){const r=run(()=>crcJs(buf));if(r.mbps>jsBest){jsBest=r.mbps;jsCrc=r.crc}}
+  let waBest=0,waCrc=null;
+  if(wasm){
+    wasmEnsure(buf.length);wasmView.set(buf,WASM_DATA);
+    for(let i=0;i<3;i++){
+      const t=performance.now();const c=(wasm.crc32(WASM_DATA,buf.length,-1)^-1)>>>0;const d=performance.now()-t;
+      const m=size/1048576/(d/1000);if(m>waBest){waBest=m;waCrc=c}
     }
+    if(waCrc!==jsCrc){log("err","WASM/JS CRC 不一致 — WASM を無効化します");wasm=null;waBest=0;updateEngineBadges()}
+  }
+  return{js:jsBest,wasm:waBest};
+}
+function renderReport(rep){
+  if(!rep)return;
+  const vals=[rep.compat,rep.interp,rep.jit].filter(v=>typeof v==="number"&&v>0);
+  const max=Math.max(1,...vals);
+  const set=(bar,val,v,unit)=>{
+    const el=$(bar),vv=$(val);
+    if(typeof v!=="number"||v<=0){el.style.width="0%";vv.textContent="—";return}
+    el.style.width=clamp(Math.log10(v+1)/Math.log10(max+1)*100,3,100).toFixed(1)+"%";
+    vv.textContent=unit==="mb"?v.toFixed(0)+" MB/s":fmtRate(v);
+  };
+  set("barCompat","valCompat",rep.compat);set("barInterp","valInterp",rep.interp);set("barJit","valJit",rep.jit);
+  const wmax=Math.max(1,rep.js||0,rep.wasm||0);
+  const setW=(bar,val,v)=>{const el=$(bar),vv=$(val);
+    if(!v){el.style.width="0%";vv.textContent="—";return}
+    el.style.width=clamp(v/wmax*100,3,100).toFixed(1)+"%";vv.textContent=v.toFixed(0)+" MB/s"};
+  setW("barJs","valJs",rep.js);setW("barWasm","valWasm",rep.wasm);
+  const ratio=rep.compat>0?rep.jit/rep.compat:0;
+  $("speedBadge").innerHTML="×"+(ratio>=10?Math.round(ratio):ratio.toFixed(1))+"<small>JIT / SCRATCH互換</small>";
+  $("reportBtn").disabled=false;
+  const d=new Date(rep.date);
+  $("benchStatus").innerHTML="実測済み — <b>"+d.toLocaleString("ja-JP")+"</b> / JIT "+(rep.jitAvailable?"有効":"無効")+" / WASM "+(rep.wasm>0?"有効":"無効");
+  let note="<b>結果:</b> Scratch互換 "+fmtRate(rep.compat)+" → ターボ+解釈 "+fmtRate(rep.interp)+" → ターボ+JIT "+fmtRate(rep.jit)+"。";
+  if(rep.wasm>0&&rep.js>0)note+=" WASM CRC32 は JS の <b>"+(rep.wasm/rep.js).toFixed(2)+"×</b>。";
+  if(!rep.jitAvailable)note+=" <b>注意:</b> このエンジンビルドでは JIT が有効化できませんでした（ターボ＋ワープタイマーのみで動作）。";
+  else if(rep.jit<rep.interp*1.2)note+=" JIT の差が小さいのは、この環境の JIT 初期化コストまたは負荷状況による可能性があります。";
+  $("benchNote").innerHTML=note;
+}
+async function runBenchmark(auto){
+  if(!engineReady||benchRunning)return;
+  benchRunning=true;benchAbort=false;setBenchUI(true);
+  const prev=currentProject,rep={date:Date.now(),compat:0,interp:0,jit:0,js:0,wasm:0,jitAvailable:false,ua:navigator.userAgent};
+  log("vm","ベンチマーク開始"+(auto?"（初回自動計測）":""));
+  try{
+    const buf=generateBenchProject();
+    await loadProjectBuffer(buf,"速度ベンチマーク",".sb3",{quiet:true,autoplay:false,noInspect:true});
+    overlayBench("Scratch互換モードで計測します");
+    perfOverride={jit:false,turbo:false,fps:30,warpTimer:false,interp:false};applyPerformance();
+    setProgress(.05);rep.compat=await measureRate(700,"Scratch互換（30fps / 解釈実行）");
+    log("info","互換: "+fmtRate(rep.compat));setProgress(.28);
+    if(!benchAbort){
+      overlayBench("ターボ＋インタプリタで計測します");
+      perfOverride={jit:false,turbo:true,fps:60,warpTimer:true,interp:false};applyPerformance();
+      rep.interp=await measureRate(1100,"ターボ＋インタプリタ");
+      log("info","ターボ+解釈: "+fmtRate(rep.interp));
+    }
+    setProgress(.58);
+    if(!benchAbort){
+      overlayBench("ターボ＋JIT コンパイラで計測します");
+      perfOverride={jit:true,turbo:true,fps:60,warpTimer:true,interp:false};applyPerformance();
+      rep.jitAvailable=jitActive();
+      rep.jit=await measureRate(1100,"ターボ＋JIT コンパイル");
+      log(rep.jitAvailable?"ok":"warn","ターボ+JIT: "+fmtRate(rep.jit)+(rep.jitAvailable?"（JIT 有効）":"（JIT 非対応）"));
+    }
+    setProgress(.85);
+    if(!benchAbort){
+      overlayBench("WASM CRC32 を計測します");
+      $("benchStatus").innerHTML="<b>WASM CRC32</b> 6MB を JS / WASM で比較中…";
+      const w=await wasmBench();rep.js=w.js;rep.wasm=w.wasm;
+      log("wasm","CRC32 6MB: JS "+rep.js.toFixed(0)+" MB/s / WASM "+(rep.wasm?rep.wasm.toFixed(0)+" MB/s":"無効"));
+    }
+    setProgress(1);
+    perfOverride=null;applyPerformance();
+    lastReport=rep;safe(()=>localStorage.setItem("smp.report.v3",JSON.stringify(rep)));
+    renderReport(rep);
+    const ratio=rep.compat>0?rep.jit/rep.compat:0;
+    if(ratio>=2){toast("ok","JIT で "+(ratio>=10?Math.round(ratio):ratio.toFixed(1))+"× 高速化しました");uiBlip("success")}
+    else{toast("info","ベンチ完了: JIT "+fmtRate(rep.jit));uiBlip("tick")}
+  }catch(e){
+    log("err","ベンチ失敗: "+(e&&e.message||e));toast("err","ベンチマークに失敗しました");
+    perfOverride=null;applyPerformance();
+  }finally{
+    benchRunning=false;setBenchUI(false);setProgress(0);
+    if(prev){await loadProjectBuffer(prev.buffer,prev.name,prev.ext,{quiet:true,noInspect:true});log("info","元のプロジェクトに戻りました")}
+    else if(!auto){overlayEmpty()}
   }
 }
-$("benchBtn").addEventListener("click",runBenchmark);
+$("benchBtn").addEventListener("click",()=>runBenchmark(false));
+$("benchSkip").addEventListener("click",()=>{benchAbort=true;toast("info","ベンチをスキップしました")});
+$("reportBtn").addEventListener("click",()=>{
+  if(!lastReport)return;
+  download(new Blob([JSON.stringify(lastReport,null,2)],{type:"application/json"}),"scratch-mod-benchmark.json");
+  log("ok","ベンチレポートを書き出しました");toast("ok","JSON レポートを保存しました");uiBlip("success");
+});
 
-/* ---------- メタ情報 / スプライト / 変数 ---------- */
+/* ---------------- meta / sprites / vars ---------------- */
 function updateProjectMeta(){
-  if(!sc) return;
-  const rt=sc.vm.runtime, targets=rt.targets||[];
-  const sprites=targets.filter(t=>!t.isStage);
+  if(!sc)return;
+  const tg=sc.vm.runtime.targets||[],sp=tg.filter(t=>!t.isStage);
   $("projName").textContent=currentProject?currentProject.name:"プロジェクト未読込";
   $("resChip").textContent=sc.width+"×"+sc.height;
-  $("stSprites").textContent=sprites.length;
-  $("stBlocks").textContent=targets.reduce((a,t)=>a+Object.keys(t.blocks||{}).length,0);
-  const ext=safe(()=>sc.vm.extensionManager&&sc.vm.extensionManager._loadedExtensions?sc.vm.extensionManager._loadedExtensions.size:null);
-  $("stExt").textContent=ext==null?"—":ext;
-  $("stSize").textContent=currentProject?fmtBytes(currentProject.buffer.byteLength):"—";
+  $("spriteCount").textContent=sp.length;
 }
-function costumeThumb(target){
-  const costume=safe(()=>target.sprite.costumes[target.currentCostume]);
-  if(!costume||!costume.asset||!costume.asset.data) return null;
-  const id=costume.assetId||costume.asset.assetId;
-  if(thumbCache.has(id)) return thumbCache.get(id);
-  const mime={svg:"image/svg+xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif"}[costume.dataFormat]||"image/svg+xml";
-  const url=URL.createObjectURL(new Blob([costume.asset.data],{type:mime}));
-  thumbCache.set(id,url);
-  return url;
+function costumeThumb(t){
+  const c=safe(()=>t.sprite.costumes[t.currentCostume]);
+  if(!c||!c.asset||!c.asset.data)return null;
+  const id=c.assetId||c.asset.assetId;
+  if(thumbCache.has(id))return thumbCache.get(id);
+  const mime={svg:"image/svg+xml",png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif"}[c.dataFormat]||"image/svg+xml";
+  const u=URL.createObjectURL(new Blob([c.asset.data],{type:mime}));thumbCache.set(id,u);return u;
 }
 function rebuildSprites(){
-  for(const u of thumbCache.values()) URL.revokeObjectURL(u);
-  thumbCache.clear(); spriteRefs=[];
-  const grid=$("spriteGrid"); grid.innerHTML="";
-  const sprites=(sc.vm.runtime.targets||[]).filter(t=>!t.isStage);
-  $("spriteCount").textContent=sprites.length;
-  if(!sprites.length){ grid.innerHTML='<div class="empty-note">スプライトがありません（ステージのみ）</div>'; return; }
-  for(const t of sprites){
-    const card=document.createElement("div"); card.className="sprite-card"+(t.visible?"":" off");
-    const thumb=document.createElement("div"); thumb.className="sprite-thumb";
-    const url=costumeThumb(t);
-    if(url){ const img=document.createElement("img"); img.src=url; img.alt=""; img.onerror=()=>{img.remove();thumb.innerHTML='<span class="ini"></span>';thumb.querySelector(".ini").textContent=(t.sprite.name||"?").slice(0,1);}; thumb.appendChild(img); }
-    else { thumb.innerHTML='<span class="ini"></span>'; thumb.querySelector(".ini").textContent=(t.sprite.name||"?").slice(0,1); }
-    const info=document.createElement("div"); info.className="sprite-info";
-    const nm=document.createElement("div"); nm.className="sprite-name"; nm.textContent=t.sprite.name;
-    const nums=document.createElement("div"); nums.className="sprite-nums";
-    info.append(nm,nums);
-    const eye=document.createElement("button"); eye.className="btn sprite-eye"; eye.setAttribute("aria-label","表示切替");
+  for(const u of thumbCache.values())URL.revokeObjectURL(u);
+  thumbCache.clear();spriteRefs=[];
+  const grid=$("spriteGrid");grid.innerHTML="";
+  const sp=(sc.vm.runtime.targets||[]).filter(t=>!t.isStage);
+  $("spriteCount").textContent=sp.length;
+  if(!sp.length){grid.innerHTML='<div class="empty-note">スプライトがありません</div>';return}
+  for(const t of sp){
+    const card=document.createElement("div");card.className="sprite-card"+(t.visible?"":" off");
+    const th=document.createElement("div");th.className="sprite-thumb";
+    const u=costumeThumb(t);
+    if(u){const im=document.createElement("img");im.src=u;im.alt="";im.onerror=()=>{im.remove();th.innerHTML='<span class="ini"></span>';th.querySelector(".ini").textContent=(t.sprite.name||"?").slice(0,1)};th.appendChild(im)}
+    else{th.innerHTML='<span class="ini"></span>';th.querySelector(".ini").textContent=(t.sprite.name||"?").slice(0,1)}
+    const info=document.createElement("div");info.className="sprite-info";
+    const nm=document.createElement("div");nm.className="sprite-name";nm.textContent=t.sprite.name;
+    const nu=document.createElement("div");nu.className="sprite-nums";
+    info.append(nm,nu);
+    const eye=document.createElement("button");eye.className="btn sprite-eye";eye.setAttribute("aria-label","表示切替");
     eye.innerHTML='<svg><use href="#'+(t.visible?"i-eye":"i-eye-off")+'"/></svg>';
-    eye.addEventListener("click",()=>{
-      safe(()=>t.setVisible(!t.visible));
-      card.classList.toggle("off",!t.visible);
+    eye.addEventListener("click",()=>{safe(()=>t.setVisible(!t.visible));card.classList.toggle("off",!t.visible);
       eye.innerHTML='<svg><use href="#'+(t.visible?"i-eye":"i-eye-off")+'"/></svg>';
-      log("vm","スプライト「"+t.sprite.name+"」を"+(t.visible?"表示":"非表示")+"にしました");
-      uiBlip("tick");
-    });
-    card.append(thumb,info,eye); grid.appendChild(card);
-    spriteRefs.push({t,nums,last:""});
+      log("vm","「"+t.sprite.name+"」を"+(t.visible?"表示":"非表示"));uiBlip("tick")});
+    card.append(th,info,eye);grid.appendChild(card);
+    spriteRefs.push({t,nu,last:""});
   }
 }
 function rebuildVars(){
-  varRefs=[];
-  const list=$("varList"); list.innerHTML="";
-  const stage=(sc.vm.runtime.targets||[]).find(t=>t.isStage);
-  const vars=stage?stage.variables:{};
+  varRefs=[];const list=$("varList");list.innerHTML="";
+  const st=(sc.vm.runtime.targets||[]).find(t=>t.isStage),vars=st?st.variables:{};
   const ids=Object.keys(vars);
-  if(!ids.length){ list.innerHTML='<div class="empty-note">このプロジェクトに変数はありません</div>'; return; }
+  if(!ids.length){list.innerHTML='<div class="empty-note">変数はありません</div>';return}
   for(const id of ids){
-    const v=vars[id];
-    const row=document.createElement("div"); row.className="var-row";
-    const dot=document.createElement("span"); dot.className="var-dot";
-    const name=document.createElement("span"); name.className="var-name";
-    name.textContent=v.name;
-    if(v.isCloud){ const c=document.createElementNS("http://www.w3.org/2000/svg","svg"); c.innerHTML='<use href="#i-cloud"/>'; name.prepend(c); name.title="クラウド変数（ローカル保存）"; }
-    const input=document.createElement("input"); input.className="var-val"; input.type="text"; input.value=String(v.value);
-    input.setAttribute("aria-label","変数 "+v.name+" の値");
-    input.addEventListener("change",()=>{
-      const raw=input.value;
-      v.value=(raw.trim()!==""&&!isNaN(Number(raw)))?Number(raw):raw;
-      log("vm","変数「"+v.name+"」を "+raw+" に設定");
-      uiBlip("tick");
-    });
-    row.append(dot,name,input); list.appendChild(row);
-    varRefs.push({v,input});
+    const v=vars[id],row=document.createElement("div");row.className="var-row";
+    const d=document.createElement("span");d.className="var-dot";
+    const n=document.createElement("span");n.className="var-name";n.textContent=v.name;
+    const i=document.createElement("input");i.className="var-val";i.type="text";i.value=String(v.value);
+    i.setAttribute("aria-label","変数 "+v.name);
+    i.addEventListener("change",()=>{const r=i.value;v.value=(r.trim()!==""&&!isNaN(Number(r)))?Number(r):r;
+      log("vm","変数「"+v.name+"」= "+r);uiBlip("tick")});
+    row.append(d,n,i);list.appendChild(row);varRefs.push({v,input:i});
   }
 }
-/* ---------- ライブポーリング（200ms・差分がある時だけ DOM 更新） ---------- */
+/* ---------------- telemetry ---------------- */
+const spark=$("spark"),sctx=spark.getContext("2d");
+function drawSpark(){
+  const w=spark.width,h=spark.height;
+  sctx.clearRect(0,0,w,h);
+  const max=Math.max(60,...fpsHist);
+  sctx.strokeStyle="rgba(153,102,255,.18)";sctx.lineWidth=1;
+  for(let i=1;i<4;i++){const y=h*i/4;sctx.beginPath();sctx.moveTo(0,y);sctx.lineTo(w,y);sctx.stroke()}
+  const g=sctx.createLinearGradient(0,0,0,h);
+  g.addColorStop(0,"rgba(140,255,61,.42)");g.addColorStop(1,"rgba(140,255,61,0)");
+  sctx.beginPath();sctx.moveTo(0,h);
+  fpsHist.forEach((v,i)=>{const x=i/(fpsHist.length-1)*w,y=h-clamp(v/max,0,1)*(h-6)-3;sctx.lineTo(x,y)});
+  sctx.lineTo(w,h);sctx.closePath();sctx.fillStyle=g;sctx.fill();
+  sctx.beginPath();
+  fpsHist.forEach((v,i)=>{const x=i/(fpsHist.length-1)*w,y=h-clamp(v/max,0,1)*(h-6)-3;i?sctx.lineTo(x,y):sctx.moveTo(x,y)});
+  sctx.strokeStyle="#8CFF3D";sctx.lineWidth=2;sctx.lineJoin="round";sctx.stroke();
+  const lv=fpsHist[fpsHist.length-1],ly=h-clamp(lv/max,0,1)*(h-6)-3;
+  sctx.beginPath();sctx.arc(w-2,ly,3.2,0,Math.PI*2);sctx.fillStyle="#8CFF3D";sctx.fill();
+  sctx.fillStyle="rgba(185,174,220,.75)";sctx.font="700 13px JetBrains Mono, monospace";
+  sctx.fillText(Math.round(max)+" fps",6,15);
+}
 function startPolling(){
-  if(polling) return; polling=true;
-  lastTickT=performance.now();
+  if(polling)return;polling=true;lastT=performance.now();
   setInterval(()=>{
-    if(!engineReady||document.hidden) return;
-    const now=performance.now(), dt=(now-lastTickT)/1000; lastTickT=now;
+    if(!engineReady||document.hidden)return;
+    const now=performance.now(),dt=Math.max(.05,(now-lastT)/1000);lastT=now;
     safe(()=>{
-      /* 実効ステップ/s（EMA 平滑化） */
-      const inst=(stepCounter-lastStepCount)/Math.max(0.05,dt);
-      lastStepCount=stepCounter;
-      stepsEMA=stepsEMA?stepsEMA*0.6+inst*0.4:inst;
-      $("stSteps").textContent=stepsEMA>=10?Math.round(stepsEMA):stepsEMA.toFixed(1);
-      /* マウス座標（VM が実際に認識している値） */
+      const fps=drawCount/dt,steps=stepCount/dt,ms=stepCount?stepMs/stepCount:0;
+      drawCount=0;stepCount=0;stepMs=0;
+      $("tFps").textContent=fps>=1?fps.toFixed(0):fps.toFixed(1);
+      $("tStep").textContent=steps>=1?steps.toFixed(0):steps.toFixed(1);
+      $("tMs").innerHTML=ms.toFixed(2)+"<small>ms</small>";
+      const th=sc.vm.runtime.threads||[];
+      const comp=th.filter(t=>t.isCompiled===true).length;
+      $("tCompiled").textContent=th.length?comp+"/"+th.length:"0";
+      $("tThreads").textContent=th.length;
       const m=sc.vm.runtime.ioDevices.mouse;
-      if(m) $("stMouse").textContent=Math.round(m.getX())+", "+Math.round(m.getY());
-      /* ステージサイズ変更の追従 */
+      if(m)$("tMouse").textContent=Math.round(m.getX())+", "+Math.round(m.getY());
+      fpsHist.push(fps);fpsHist.shift();
+      drawSpark();
       syncStageSize();
-      /* 変数 */
-      for(const {v,input} of varRefs){
-        if(document.activeElement===input) continue;
-        const s=String(v.value);
-        if(input.value!==s) input.value=s;
-      }
-      /* スプライト（文字列が変わった時だけ書く） */
-      for(const ref of spriteRefs){
-        const t=ref.t;
-        const s="x:"+Math.round(t.x)+" y:"+Math.round(t.y)+" ・ 向:"+Math.round(t.direction)+"° ・ "+Math.round(t.size)+"%";
-        if(s!==ref.last){ ref.nums.textContent=s; ref.last=s; }
-      }
+      for(const{v,input}of varRefs){if(document.activeElement===input)continue;const s=String(v.value);if(input.value!==s)input.value=s}
+      for(const r of spriteRefs){const t=r.t;
+        const s="x:"+Math.round(t.x)+" y:"+Math.round(t.y)+" "+Math.round(t.direction)+"° "+Math.round(t.size)+"%";
+        if(s!==r.last){r.nu.textContent=s;r.last=s}}
     });
-  },200);
+  },500);
 }
 
-/* ============================================================
-   オーバーレイ / ステータス
-   ============================================================ */
+/* ---------------- overlays / status ---------------- */
 const overlay=$("stageOverlay");
-function showOverlay(html){ overlay.innerHTML=html; overlay.classList.remove("hidden"); }
-function hideOverlay(){ overlay.classList.add("hidden"); }
+function showOverlay(html){overlay.innerHTML=html;overlay.classList.remove("hidden")}
+function hideOverlay(){overlay.classList.add("hidden")}
+const stack=(a,b,c)=>'<div class="load-blocks"><svg viewBox="0 0 120 46" style="width:108px"><use href="#puzzle" fill="'+a+'"/></svg><svg viewBox="0 0 120 46" style="width:108px"><use href="#puzzle" fill="'+b+'"/></svg><svg viewBox="0 0 120 46" style="width:108px"><use href="#puzzle" fill="'+c+'"/></svg></div>';
 function overlayEngineLoading(i){
-  showOverlay('<div class="ov-inner"><div class="load-blocks">'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#4C97FF"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#9966FF"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#FFBF00"/></svg></div>'+
-    '<div class="ov-title">TurboWarp エンジンを取得中…</div>'+
-    '<div class="ov-sub">初回のみ CDN から読み込みます（'+(i+1)+'/'+CDNS.length+'）<br>完了するとデモプロジェクトが自動で起動します</div></div>');
+  showOverlay('<div class="ov-inner">'+stack("#4C97FF","#9966FF","#FFBF00")+'<div class="ov-title">TurboWarp エンジンを取得中…</div><div class="ov-sub">初回のみ CDN から読み込みます（'+(i+1)+'/'+CDNS.length+'）</div></div>');
 }
 function overlayEngineError(){
-  showOverlay('<div class="ov-inner"><svg style="width:46px;height:46px;color:var(--warn)"><use href="#i-warn"/></svg>'+
-    '<div class="ov-title">エンジンを取得できませんでした</div>'+
-    '<div class="ov-sub">ネットワーク接続が必要です（初回のみ）。<br>接続を確認して再試行してください。</div>'+
-    '<div class="ov-btns"><button class="btn btn-primary" data-act="retry-engine"><svg><use href="#i-reset"/></svg>再試行</button></div>'+
-    '<div class="ov-mono">'+CDNS.join("<br>")+'</div></div>');
+  showOverlay('<div class="ov-inner"><svg style="width:44px;height:44px;color:var(--warn)"><use href="#i-warn"/></svg><div class="ov-title">エンジンを取得できませんでした</div><div class="ov-sub">ネットワーク接続が必要です（初回のみ）</div><div class="ov-btns"><button class="btn btn-primary" data-act="retry-engine"><svg><use href="#i-reset"/></svg>再試行</button></div><div class="ov-mono">'+CDNS.join("<br>")+'</div></div>');
 }
 function overlayProjectLoading(name){
-  const d=document.createElement("div"); d.className="ov-inner";
-  d.innerHTML='<div class="load-blocks">'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#59C059"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#5CB1D6"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#FF8C1A"/></svg></div>'+
-    '<div class="ov-title">プロジェクトを解析中…</div><div class="ov-sub"></div>';
+  const d=document.createElement("div");d.className="ov-inner";
+  d.innerHTML=stack("#59C059","#5CB1D6","#FF8C1A")+'<div class="ov-title">プロジェクトを解析中…</div><div class="ov-sub"></div>';
   d.querySelector(".ov-sub").textContent=name;
-  overlay.innerHTML=""; overlay.appendChild(d); overlay.classList.remove("hidden");
+  overlay.innerHTML="";overlay.appendChild(d);overlay.classList.remove("hidden");
 }
 function overlayBench(text){
-  const d=document.createElement("div"); d.className="ov-inner";
-  d.innerHTML='<div class="load-blocks">'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#FFBF00"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#FF8C1A"/></svg>'+
-    '<svg viewBox="0 0 120 46" style="width:110px"><use href="#puzzle" fill="#FF6680"/></svg></div>'+
-    '<div class="ov-title">⚡ 速度ベンチマーク</div><div class="ov-sub"></div>';
+  const d=document.createElement("div");d.className="ov-inner";
+  d.innerHTML=stack("#FFBF00","#FF3D9E","#8CFF3D")+'<div class="ov-title">⚡ 高速化ベンチマーク</div><div class="ov-sub"></div><div class="ov-btns"><button class="btn" data-act="skip-bench"><svg><use href="#i-stop"/></svg>スキップしてデモへ</button></div>';
   d.querySelector(".ov-sub").textContent=text;
-  overlay.innerHTML=""; overlay.appendChild(d); overlay.classList.remove("hidden");
+  overlay.innerHTML="";overlay.appendChild(d);overlay.classList.remove("hidden");
 }
 function overlayProjectError(name,msg){
-  const d=document.createElement("div"); d.className="ov-inner";
-  d.innerHTML='<svg style="width:46px;height:46px;color:var(--err)"><use href="#i-warn"/></svg>'+
-    '<div class="ov-title">読み込みに失敗しました</div><div class="ov-sub"></div>'+
-    '<div class="ov-btns"><button class="btn btn-primary" data-act="pick-file"><svg><use href="#i-upload"/></svg>別のファイルを選ぶ</button>'+
-    '<button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモで試す</button></div>';
+  const d=document.createElement("div");d.className="ov-inner";
+  d.innerHTML='<svg style="width:44px;height:44px;color:var(--err)"><use href="#i-warn"/></svg><div class="ov-title">読み込みに失敗しました</div><div class="ov-sub"></div><div class="ov-btns"><button class="btn btn-primary" data-act="pick-file"><svg><use href="#i-upload"/></svg>別のファイル</button><button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモ</button></div>';
   d.querySelector(".ov-sub").textContent=name+" — "+msg;
-  overlay.innerHTML=""; overlay.appendChild(d); overlay.classList.remove("hidden");
+  overlay.innerHTML="";overlay.appendChild(d);overlay.classList.remove("hidden");
 }
 function overlayEmpty(){
-  showOverlay('<div class="ov-inner"><svg viewBox="0 0 120 46" style="width:130px;color:var(--looks)"><use href="#puzzle" fill="currentColor"/></svg>'+
-    '<div class="ov-title">プロジェクトがありません</div>'+
-    '<div class="ov-sub">.sb3 をドロップするか、デモで動作を確認できます</div>'+
-    '<div class="ov-btns"><button class="btn btn-primary" data-act="pick-file"><svg><use href="#i-upload"/></svg>ファイルを選ぶ</button>'+
-    '<button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモで試す</button></div></div>');
+  showOverlay('<div class="ov-inner"><svg viewBox="0 0 120 46" style="width:128px;color:var(--looks)"><use href="#puzzle" fill="currentColor"/></svg><div class="ov-title">プロジェクトがありません</div><div class="ov-sub">.sb3 をドロップするか、デモで動作を確認できます</div><div class="ov-btns"><button class="btn btn-primary" data-act="pick-file"><svg><use href="#i-upload"/></svg>ファイルを選ぶ</button><button class="btn" data-act="load-demo"><svg><use href="#i-sparkle"/></svg>デモ</button></div></div>');
 }
 function setStatus(kind,text){
   $("statusDot").className="status-dot "+({load:"load",ready:"ready",run:"run",err:"err"}[kind]||"load");
   $("statusText").textContent=text;
 }
 function syncRunUI(){
-  const dot=$("liveDot"), txt=$("liveText");
-  dot.className="live-dot"+(paused?" paused":running?" on":"");
-  txt.textContent=paused?"一時停止":running?"実行中":"停止中";
+  $("liveDot").className="live-dot"+(paused?" paused":running?" on":"");
+  $("liveText").textContent=paused?"一時停止":running?"実行中":"停止中";
   $("pauseIcon").innerHTML='<use href="#'+(paused?"i-play":"i-pause")+'"/>';
   document.body.classList.toggle("is-running",running&&!paused);
-  if(engineReady) setStatus(paused?"load":running?"run":"ready",paused?"一時停止":running?"実行中":"準備完了");
+  if(engineReady)setStatus(paused?"load":running?"run":"ready",paused?"一時停止":running?"実行中":"準備完了");
 }
 
-/* ============================================================
-   設定の適用と UI 同期
-   ============================================================ */
+/* ---------------- settings UI ---------------- */
 function applySettings(){
   $("stageCard").dataset.theme=settings.theme;
   $("turboChip").setAttribute("aria-pressed",String(settings.turbo));
-  $("fpsChip").textContent=settings.fps+" FPS"+(settings.turbo?" ⚡":"");
-  if(!sc) return;
+  $("fpsChip").textContent=settings.fps+" FPS"+(settings.turbo?" ⚡":"")+(settings.jit?" JIT":"");
+  document.body.classList.toggle("decor-off",settings.decor==="off");
+  document.body.classList.toggle("decor-auto",settings.decor==="auto");
+  if(!sc)return;
   applyPerformance();
-  safe(()=>{ const ae=sc.vm.runtime.audioEngine; if(ae&&ae.inputNode) ae.inputNode.gain.value=settings.muted?0:clamp(settings.volume,0,100)/100; });
-  safe(()=>{ sc.resizeMode=settings.resize; sc.relayout&&sc.relayout(); });
+  safe(()=>{const ae=sc.vm.runtime.audioEngine;if(ae&&ae.inputNode)ae.inputNode.gain.value=settings.muted?0:clamp(settings.volume,0,100)/100});
+  safe(()=>{sc.resizeMode=settings.resize;sc.relayout&&sc.relayout();invalidateRect()});
   safe(()=>sc.setUsername&&sc.setUsername(String(settings.username||"player")));
 }
-function rangeFill(input){
-  const p=(input.value-input.min)/(input.max-input.min)*100;
-  input.style.setProperty("--p",p+"%");
-}
+const rangeFill=i=>i.style.setProperty("--p",((i.value-i.min)/(i.max-i.min)*100)+"%");
 function syncControlsUI(){
   settings.preset=detectPreset();
-  $("selPreset").value=settings.preset;
-  $("presetBadge").textContent=PRESET_LABEL[settings.preset];
-  $("swTurbo").setAttribute("aria-checked",String(settings.turbo));
-  $("swInterp").setAttribute("aria-checked",String(settings.interp));
-  $("swWarp").setAttribute("aria-checked",String(settings.warpTimer));
-  $("swLimits").setAttribute("aria-checked",String(settings.limitsOff));
-  $("swHq").setAttribute("aria-checked",String(settings.hq));
-  $("swAutoplay").setAttribute("aria-checked",String(settings.autoplay));
-  $("swExt").setAttribute("aria-checked",String(settings.allowExt));
-  $("rngFps").value=settings.fps; $("fpsVal").textContent=settings.fps; rangeFill($("rngFps"));
-  $("rngVol").value=settings.volume; $("volVal").textContent=settings.volume; rangeFill($("rngVol"));
-  $("selClones").value=String(settings.maxClones);
-  $("selResize").value=settings.resize; $("selTheme").value=settings.theme;
-  if(document.activeElement!==$("inpUser")) $("inpUser").value=settings.username;
+  $("selPreset").value=settings.preset;$("presetBadge").textContent=PRESET_LABEL[settings.preset];
+  const sw={swJit:"jit",swTurbo:"turbo",swWarp:"warpTimer",swLimits:"limitsOff",swInterp:"interp",swHq:"hq",swAutoplay:"autoplay",swExt:"allowExt"};
+  for(const[id,k]of Object.entries(sw))$(id).setAttribute("aria-checked",String(!!settings[k]));
+  $("rngFps").value=settings.fps;$("fpsVal").textContent=settings.fps;rangeFill($("rngFps"));
+  $("rngVol").value=settings.volume;$("volVal").textContent=settings.volume;rangeFill($("rngVol"));
+  $("selClones").value=String(settings.maxClones);$("selDecor").value=settings.decor;
+  $("selResize").value=settings.resize;$("selTheme").value=settings.theme;
+  if(document.activeElement!==$("inpUser"))$("inpUser").value=settings.username;
   $("muteIcon").innerHTML='<use href="#'+(settings.muted?"i-volume-x":"i-volume")+'"/>';
-  $("muteBtn").setAttribute("aria-label",settings.muted?"ミュート解除":"サウンドをミュート");
-  $("muteBtn").style.borderColor=settings.muted?"var(--err)":"";
   $("muteBtn").style.color=settings.muted?"var(--err)":"";
+  $("muteBtn").style.borderColor=settings.muted?"var(--err)":"";
+  $("muteBtn").setAttribute("aria-label",settings.muted?"ミュート解除":"ミュート");
   applySettings();
 }
-function setSetting(key,val,logMsg){
-  settings[key]=val; saveSettings(); syncControlsUI();
-  if(logMsg) log("info",logMsg);
-}
-const switchMap={swTurbo:"turbo",swInterp:"interp",swWarp:"warpTimer",swLimits:"limitsOff",swHq:"hq",swAutoplay:"autoplay",swExt:"allowExt"};
-const switchLabel={turbo:"ターボモード",interp:"補間描画",warpTimer:"ワープタイマー",limitsOff:"Scratch制限解除",hq:"高画質レンダリング",autoplay:"自動実行",allowExt:"カスタム拡張許可"};
-for(const [id,key] of Object.entries(switchMap)){
+function setSetting(k,v,msg){settings[k]=v;saveSettings();syncControlsUI();if(msg)log("info",msg)}
+const SW={swJit:"jit",swTurbo:"turbo",swWarp:"warpTimer",swLimits:"limitsOff",swInterp:"interp",swHq:"hq",swAutoplay:"autoplay",swExt:"allowExt"};
+const SWL={jit:"JIT コンパイラ",turbo:"ターボモード",warpTimer:"ワープタイマー",limitsOff:"Scratch制限解除",interp:"補間描画",hq:"高画質レンダ",autoplay:"自動実行",allowExt:"カスタム拡張"};
+for(const[id,k]of Object.entries(SW)){
   $(id).addEventListener("click",()=>{
-    setSetting(key,!settings[key],switchLabel[key]+" → "+(!settings[key]?"ON":"OFF"));
-    uiBlip("tick");
+    const nv=!settings[k];
+    setSetting(k,nv,SWL[k]+" → "+(nv?"ON":"OFF"));
+    if(k==="jit"){
+      if(nv&&!jitSupported)toast("warn","このエンジンビルドは JIT 非対応の可能性があります");
+      else toast(nv?"ok":"info",nv?"JIT を有効化しました":"JIT を無効化しました（解釈実行）");
+      if(running)log("warn","実行中スレッドは停止→再実行すると新しい設定でコンパイルされます");
+    }
+    uiBlip(k==="jit"&&nv?"flag":"tick");
   });
 }
-$("turboChip").addEventListener("click",()=>{
-  setSetting("turbo",!settings.turbo,"ターボモード → "+(!settings.turbo?"ON":"OFF"));
-  uiBlip(settings.turbo?"flag":"tick");
-});
+$("turboChip").addEventListener("click",()=>{setSetting("turbo",!settings.turbo,"ターボモード → "+(!settings.turbo?"ON":"OFF"));uiBlip(settings.turbo?"flag":"tick")});
 $("selPreset").addEventListener("change",e=>{
-  const val=e.target.value;
-  if(val==="custom"){ syncControlsUI(); return; }
-  Object.assign(settings,PRESETS[val]);
-  saveSettings(); syncControlsUI();
-  log("ok","プリセット適用: "+PRESET_LABEL[val]+"（"+settings.fps+"fps / ターボ"+(settings.turbo?"ON":"OFF")+" / ワープタイマー"+(settings.warpTimer?"ON":"OFF")+"）");
-  toast("ok","プリセット「"+PRESET_LABEL[val]+"」を適用しました");
-  uiBlip("flag");
+  const v=e.target.value;if(v==="custom"){syncControlsUI();return}
+  Object.assign(settings,PRESETS[v]);saveSettings();syncControlsUI();
+  log("ok","プリセット適用: "+PRESET_LABEL[v]+"（JIT "+(settings.jit?"ON":"OFF")+" / "+settings.fps+"fps / 演出 "+settings.decor+"）");
+  toast("ok","プリセット「"+PRESET_LABEL[v]+"」を適用");uiBlip("flag");
 });
-$("rngFps").addEventListener("input",e=>{ settings.fps=Number(e.target.value); $("fpsVal").textContent=settings.fps; rangeFill(e.target); applySettings(); settings.preset=detectPreset(); $("selPreset").value=settings.preset; $("presetBadge").textContent=PRESET_LABEL[settings.preset]; });
-$("rngFps").addEventListener("change",()=>{ saveSettings(); log("info","フレームレートを "+settings.fps+" fps に変更"); });
-$("rngVol").addEventListener("input",e=>{ settings.volume=Number(e.target.value); $("volVal").textContent=settings.volume; rangeFill(e.target); applySettings(); });
-$("rngVol").addEventListener("change",()=>{ saveSettings(); log("info","音量を "+settings.volume+"% に変更"); });
-$("selClones").addEventListener("change",e=>{
-  const n=Number(e.target.value);
-  setSetting("maxClones",n,"クローン上限: "+(n>0?n:"∞"));
-  if(n===0) toast("warn","クローン上限を無制限にしました。フリーズに注意してください");
-});
-$("selResize").addEventListener("change",e=>setSetting("resize",e.target.value,"表示モード: "+(e.target.value==="stretch"?"引き伸ばし":"レターボックス")));
-$("selTheme").addEventListener("change",e=>setSetting("theme",e.target.value,"ステージテーマ: "+e.target.selectedOptions[0].textContent));
-$("inpUser").addEventListener("change",e=>setSetting("username",e.target.value.trim()||"player","ユーザー名: "+(e.target.value.trim()||"player")));
-$("muteBtn").addEventListener("click",()=>{
-  settings.muted=!settings.muted; saveSettings(); syncControlsUI();
-  log("info","マスターミュート → "+(settings.muted?"ON":"OFF"));
-  if(!settings.muted) uiBlip("tick");
-  toast("info",settings.muted?"すべてのサウンドをミュートしました":"サウンドを再開しました");
-});
-$("resetBtn").addEventListener("click",()=>{
-  const uname=settings.username;
-  settings={...DEFAULTS,username:uname}; saveSettings(); syncControlsUI();
-  log("info","設定をリセット（高速プリセット）"); toast("ok","設定を初期値（高速）に戻しました"); uiBlip("success");
-});
+$("rngFps").addEventListener("input",e=>{settings.fps=Number(e.target.value);$("fpsVal").textContent=settings.fps;rangeFill(e.target);applySettings();
+  settings.preset=detectPreset();$("selPreset").value=settings.preset;$("presetBadge").textContent=PRESET_LABEL[settings.preset]});
+$("rngFps").addEventListener("change",()=>{saveSettings();log("info","描画FPS上限 "+settings.fps)});
+$("rngVol").addEventListener("input",e=>{settings.volume=Number(e.target.value);$("volVal").textContent=settings.volume;rangeFill(e.target);applySettings()});
+$("rngVol").addEventListener("change",()=>{saveSettings();log("info","音量 "+settings.volume+"%")});
+$("selClones").addEventListener("change",e=>{const n=Number(e.target.value);setSetting("maxClones",n,"クローン上限 "+(n>0?n:"∞"));
+  if(n===0)toast("warn","クローン無制限：フリーズに注意")});
+$("selDecor").addEventListener("change",e=>setSetting("decor",e.target.value,"UI 演出: "+e.target.selectedOptions[0].textContent));
+$("selResize").addEventListener("change",e=>setSetting("resize",e.target.value,"表示モード変更"));
+$("selTheme").addEventListener("change",e=>setSetting("theme",e.target.value,"テーマ: "+e.target.selectedOptions[0].textContent));
+$("inpUser").addEventListener("change",e=>setSetting("username",e.target.value.trim()||"player","ユーザー名変更"));
+$("muteBtn").addEventListener("click",()=>{settings.muted=!settings.muted;saveSettings();syncControlsUI();
+  log("info","ミュート → "+(settings.muted?"ON":"OFF"));if(!settings.muted)uiBlip("tick");
+  toast("info",settings.muted?"すべてのサウンドをミュート":"サウンドを再開")});
+$("resetBtn").addEventListener("click",()=>{const u=settings.username;settings={...DEFAULTS,username:u};saveSettings();syncControlsUI();
+  log("info","設定をリセット（高速プリセット）");toast("ok","設定を初期値に戻しました");uiBlip("success")});
 $("shuffleBtn").addEventListener("click",()=>{
-  const pick=a=>a[Math.floor(Math.random()*a.length)];
-  settings.theme=pick(["midnight","sunset","acid","candy"]);
-  settings.fps=pick([30,60,60,120,250]);
-  settings.interp=pick([true,true,false]);
-  settings.hq=pick([false,false,true]);
-  saveSettings(); syncControlsUI();
-  log("info","設定をシャッフル: "+settings.fps+"fps / テーマ "+settings.theme);
-  toast("ok","設定をシャッフルしました 🎲"); uiBlip("flag");
+  const p=a=>a[Math.floor(Math.random()*a.length)];
+  settings.theme=p(["midnight","sunset","acid","candy"]);
+  settings.fps=p([30,60,60,120,250]);settings.interp=p([true,true,false]);
+  settings.decor=p(["full","auto","off"]);settings.hq=p([false,false,true]);
+  saveSettings();syncControlsUI();
+  log("info","シャッフル: "+settings.fps+"fps / "+settings.theme+" / 演出 "+settings.decor);
+  toast("ok","設定をシャッフルしました");uiBlip("flag");
 });
 
-/* ============================================================
-   トランスポート
-   ============================================================ */
+/* ---------------- transport ---------------- */
 $("flagBtn").addEventListener("click",()=>{
-  if(!engineReady||benchRunning) return;
-  if(paused&&pauseSupported) safe(()=>sc.setPaused(false));
-  paused=false;
-  safe(()=>sc.greenFlag());
-  running=true; syncRunUI();
-  log("vm","グリーンフラッグ"); uiBlip("flag");
-  $("demoHint").classList.add("gone");
+  if(!engineReady||benchRunning)return;
+  if(paused&&pauseSupported)safe(()=>sc.setPaused(false));
+  paused=false;safe(()=>sc.greenFlag());running=true;syncRunUI();
+  log("vm","グリーンフラッグ"+(jitSupported?"（JIT）":"（解釈）"));uiBlip("flag");$("demoHint").classList.add("gone");
 });
 $("stopBtn").addEventListener("click",()=>{
-  if(!engineReady||benchRunning) return;
-  if(paused&&pauseSupported) safe(()=>sc.setPaused(false));
-  paused=false;
-  safe(()=>sc.stopAll&&sc.stopAll());
-  running=false; syncRunUI();
-  log("vm","すべてのスレッドを停止"); uiBlip("stop");
+  if(!engineReady||benchRunning)return;
+  if(paused&&pauseSupported)safe(()=>sc.setPaused(false));
+  paused=false;safe(()=>sc.stopAll&&sc.stopAll());running=false;syncRunUI();
+  log("vm","全スレッド停止");uiBlip("stop");
 });
 $("pauseBtn").addEventListener("click",()=>{
-  if(!engineReady||!pauseSupported||benchRunning){ if(!pauseSupported) toast("warn","このエンジンビルドは一時停止に非対応です"); return; }
-  paused=!paused;
-  safe(()=>sc.setPaused(paused));
-  syncRunUI();
-  log("vm",paused?"一時停止":"再開"); uiBlip("tick");
+  if(!engineReady||benchRunning)return;
+  if(!pauseSupported){toast("warn","このビルドは一時停止に非対応です");return}
+  paused=!paused;safe(()=>sc.setPaused(paused));syncRunUI();log("vm",paused?"一時停止":"再開");uiBlip("tick");
 });
 const shell=$("stageShell");
-function isFullView(){ return !!document.fullscreenElement||shell.classList.contains("theater"); }
-function syncFsIcon(){ $("fsIcon").innerHTML='<use href="#'+(isFullView()?"i-compress":"i-expand")+'"/>'; }
-async function toggleFullView(){
-  if(document.fullscreenElement){ await safe(()=>document.exitFullscreen()); }
-  else if(shell.classList.contains("theater")){ shell.classList.remove("theater"); }
-  else{
-    try{
-      if(shell.requestFullscreen) await shell.requestFullscreen();
-      else if(shell.webkitRequestFullscreen) shell.webkitRequestFullscreen();
-      else throw new Error("unsupported");
-    }catch(_){ shell.classList.add("theater"); }
-  }
-  syncFsIcon(); relayoutSoon();
+const isFull=()=>!!document.fullscreenElement||shell.classList.contains("theater");
+const syncFs=()=>{$("fsIcon").innerHTML='<use href="#'+(isFull()?"i-compress":"i-expand")+'"/>'};
+async function toggleFull(){
+  if(document.fullscreenElement)await safe(()=>document.exitFullscreen());
+  else if(shell.classList.contains("theater"))shell.classList.remove("theater");
+  else{try{
+    if(shell.requestFullscreen)await shell.requestFullscreen();
+    else if(shell.webkitRequestFullscreen)shell.webkitRequestFullscreen();
+    else throw new Error("unsupported");
+  }catch(_){shell.classList.add("theater")}}
+  syncFs();relayoutSoon();
 }
-$("fsBtn").addEventListener("click",toggleFullView);
-document.addEventListener("fullscreenchange",()=>{ syncFsIcon(); relayoutSoon(); });
-window.addEventListener("keydown",e=>{
-  if(e.key==="Escape"&&shell.classList.contains("theater")){ shell.classList.remove("theater"); syncFsIcon(); relayoutSoon(); }
-});
+$("fsBtn").addEventListener("click",toggleFull);
+document.addEventListener("fullscreenchange",()=>{syncFs();relayoutSoon()});
+window.addEventListener("keydown",e=>{if(e.key==="Escape"&&shell.classList.contains("theater")){shell.classList.remove("theater");syncFs();relayoutSoon()}});
 function download(blob,name){
-  const a=document.createElement("a");
-  a.href=URL.createObjectURL(blob); a.download=name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 const safeName=n=>n.replace(/[\\/:*?"<>|]/g,"_").replace(/\.(sb3|sb2)$/i,"");
 $("shotBtn").addEventListener("click",()=>{
-  if(!sc||!currentProject){ toast("warn","プロジェクトがありません"); return; }
-  try{
-    const renderer=sc.vm.renderer;
-    safe(()=>renderer.draw&&renderer.draw());
-    renderer.canvas.toBlob(blob=>{
-      if(!blob){ toast("err","スクリーンショットに失敗しました"); return; }
-      download(blob,safeName(currentProject.name)+"-screenshot.png");
-      log("ok","スクリーンショットを保存しました"); toast("ok","PNG を保存しました 📸"); uiBlip("success");
-    },"image/png");
-  }catch(e){ toast("err","スクリーンショットに失敗しました"); log("err",e.message); }
+  if(!sc||!currentProject){toast("warn","プロジェクトがありません");return}
+  try{const r=sc.vm.renderer;safe(()=>r.draw&&r.draw());
+    r.canvas.toBlob(b=>{if(!b){toast("err","スクリーンショット失敗");return}
+      download(b,safeName(currentProject.name)+"-screenshot.png");
+      log("ok","スクリーンショット保存");toast("ok","PNG を保存しました");uiBlip("success")},"image/png");
+  }catch(e){toast("err","スクリーンショット失敗");log("err",e.message)}
 });
 $("exportBtn").addEventListener("click",()=>{
-  if(!currentProject){ toast("warn","プロジェクトがありません"); return; }
+  if(!currentProject){toast("warn","プロジェクトがありません");return}
   download(new Blob([currentProject.buffer],{type:"application/octet-stream"}),safeName(currentProject.name)+currentProject.ext);
-  log("ok","プロジェクトを書き出しました"); toast("ok",currentProject.ext+" をダウンロードしました"); uiBlip("success");
+  log("ok","プロジェクト書き出し");toast("ok",currentProject.ext+" を保存しました");uiBlip("success");
 });
 
-/* ============================================================
-   ファイル入力 / D&D
-   ============================================================ */
+/* ---------------- file / dnd ---------------- */
 const fileInput=$("fileInput");
-fileInput.addEventListener("change",()=>{ handleFile(fileInput.files[0]); fileInput.value=""; });
+fileInput.addEventListener("change",()=>{handleFile(fileInput.files[0]);fileInput.value=""});
 document.addEventListener("click",e=>{
-  const act=e.target.closest("[data-act]");
-  if(!act) return;
-  const a=act.dataset.act;
-  if(a==="pick-file"){ if(benchRunning){toast("warn","ベンチマーク実行中です");return;} fileInput.click(); uiBlip("tick"); }
-  else if(a==="load-demo"){ loadDemo(); uiBlip("tick"); }
-  else if(a==="retry-engine"){ bootEngine(); }
-  else if(a==="exit-view"){ toggleFullView(); }
+  const a=e.target.closest("[data-act]");if(!a)return;
+  const k=a.dataset.act;
+  if(k==="pick-file"){if(benchRunning){toast("warn","ベンチ実行中です");return}fileInput.click();uiBlip("tick")}
+  else if(k==="load-demo"){loadDemo();uiBlip("tick")}
+  else if(k==="retry-engine")bootEngine();
+  else if(k==="exit-view")toggleFull();
+  else if(k==="skip-bench"){benchAbort=true;toast("info","ベンチをスキップしました")}
 });
-document.querySelector(".dropzone").addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); if(!benchRunning) fileInput.click(); } });
-let dragDepth=0;
-const scrim=$("dropScrim");
-window.addEventListener("dragenter",e=>{
-  if(![...(e.dataTransfer?.types||[])].includes("Files")) return;
-  e.preventDefault(); dragDepth++; scrim.classList.add("on");
-});
-window.addEventListener("dragover",e=>{ if([...(e.dataTransfer?.types||[])].includes("Files")) e.preventDefault(); });
-window.addEventListener("dragleave",e=>{
-  if(![...(e.dataTransfer?.types||[])].includes("Files")) return;
-  dragDepth=Math.max(0,dragDepth-1); if(dragDepth===0) scrim.classList.remove("on");
-});
-window.addEventListener("drop",e=>{
-  e.preventDefault(); dragDepth=0; scrim.classList.remove("on");
-  const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];
-  if(f) handleFile(f);
-});
+document.querySelector(".dropzone").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();if(!benchRunning)fileInput.click()}});
+let dragDepth=0;const scrim=$("dropScrim");
+window.addEventListener("dragenter",e=>{if(![...(e.dataTransfer?.types||[])].includes("Files"))return;e.preventDefault();dragDepth++;scrim.classList.add("on")});
+window.addEventListener("dragover",e=>{if([...(e.dataTransfer?.types||[])].includes("Files"))e.preventDefault()});
+window.addEventListener("dragleave",e=>{if(![...(e.dataTransfer?.types||[])].includes("Files"))return;dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)scrim.classList.remove("on")});
+window.addEventListener("drop",e=>{e.preventDefault();dragDepth=0;scrim.classList.remove("on");
+  const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f)handleFile(f)});
 $("stageFrame").addEventListener("pointerdown",()=>$("demoHint").classList.add("gone"),{passive:true});
 
-/* ============================================================
-   背景 / 出現アニメーション / リサイズ
-   ============================================================ */
-(function buildBgBlocks(){
-  const host=$("bgBlocks");
-  const conf=[
-    {c:"#4C97FF",x:"6%",y:"16%",w:150,r:-8,s:.05,d:0},
-    {c:"#FFBF00",x:"82%",y:"12%",w:120,r:10,s:.09,d:1.2},
-    {c:"#9966FF",x:"70%",y:"64%",w:180,r:-5,s:.04,d:2.1},
-    {c:"#59C059",x:"12%",y:"72%",w:130,r:7,s:.08,d:.6},
-    {c:"#CF63CF",x:"44%",y:"38%",w:100,r:-12,s:.12,d:1.7},
-    {c:"#FF8C1A",x:"90%",y:"84%",w:140,r:5,s:.06,d:2.6}
-  ];
+/* ---------------- decor / misc ---------------- */
+(function(){
+  const host=$("bgBlocks"),conf=[
+    {c:"#4C97FF",x:"5%",y:"18%",w:148,r:-8,s:.05,d:0},
+    {c:"#FFBF00",x:"84%",y:"13%",w:118,r:10,s:.09,d:1.2},
+    {c:"#9966FF",x:"72%",y:"66%",w:172,r:-5,s:.04,d:2.1},
+    {c:"#8CFF3D",x:"11%",y:"74%",w:126,r:7,s:.08,d:.6},
+    {c:"#FF3D9E",x:"46%",y:"40%",w:98,r:-12,s:.12,d:1.7}];
   const els=[];
   for(const b of conf){
-    const wrap=document.createElement("div"); wrap.className="fblock";
-    wrap.style.left=b.x; wrap.style.top=b.y;
-    wrap.innerHTML='<svg viewBox="0 0 120 46" style="width:'+b.w+'px;animation-delay:'+b.d+'s"><use href="#puzzle" fill="'+b.c+'"/></svg>';
-    host.appendChild(wrap); els.push({wrap,s:b.s,r:b.r});
+    const w=document.createElement("div");w.className="fblock";w.style.left=b.x;w.style.top=b.y;
+    w.innerHTML='<svg viewBox="0 0 120 46" style="width:'+b.w+'px;animation-delay:'+b.d+'s"><use href="#puzzle" fill="'+b.c+'"/></svg>';
+    host.appendChild(w);els.push({w,s:b.s,r:b.r});
   }
   if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
     let raf=0;
-    window.addEventListener("scroll",()=>{
-      if(raf) return;
-      raf=requestAnimationFrame(()=>{ raf=0; const y=window.scrollY;
-        for(const {wrap,s,r} of els) wrap.style.transform="translateY("+(y*s)+"px) rotate("+r+"deg)";
-      });
-    },{passive:true});
-  } else {
-    for(const {wrap,r} of els) wrap.style.transform="rotate("+r+"deg)";
-  }
+    window.addEventListener("scroll",()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;const y=window.scrollY;
+      for(const{w,s,r}of els)w.style.transform="translateY("+(y*s)+"px) rotate("+r+"deg)";invalidateRect()})},{passive:true});
+  }else for(const{w,r}of els)w.style.transform="rotate("+r+"deg)";
 })();
-requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  document.querySelectorAll(".reveal").forEach(el=>el.classList.add("in"));
-}));
-let resizeT=0;
-window.addEventListener("resize",()=>{
-  clearTimeout(resizeT);
-  resizeT=setTimeout(()=>safe(()=>sc&&sc.relayout&&sc.relayout()),120);
-});
-window.addEventListener("error",e=>{ if(e.message) log("err","実行時エラー: "+e.message); });
-window.addEventListener("unhandledrejection",e=>{ log("err","非同期エラー: "+(e.reason&&e.reason.message||e.reason||"unknown")); });
+requestAnimationFrame(()=>requestAnimationFrame(()=>document.querySelectorAll(".reveal").forEach(e=>e.classList.add("in"))));
+let rz=0;
+window.addEventListener("resize",()=>{invalidateRect();clearTimeout(rz);rz=setTimeout(()=>safe(()=>sc&&sc.relayout&&sc.relayout()),120)});
+window.addEventListener("scroll",invalidateRect,{passive:true});
+window.addEventListener("error",e=>{if(e.message)log("err","実行時エラー: "+e.message)});
+window.addEventListener("unhandledrejection",e=>log("err","非同期エラー: "+(e.reason&&e.reason.message||e.reason||"unknown")));
 
-/* ---------- 起動 ---------- */
+/* ---------------- boot ---------------- */
 syncControlsUI();
-updateBenchChip();
-log("info","Scratch Mod Player v2 を起動しました");
-log("info","高速化: ターボ / ワープタイマー / 制限解除 / 最大250fps に対応");
-log("info","ファイルはローカルで処理されます（サーバー送信なし）");
-bootEngine();
+if(lastReport)renderReport(lastReport);
+drawSpark();
+log("info","Scratch Mod Player v3 を起動");
+log("info","高速化: JIT コンパイラ / ターボ / ワープタイマー / 制限解除 / 250fps / 合成負荷削減");
+initWasm().then(()=>{updateEngineBadges();bootEngine()});
 </script>
 </body>
 </html>
